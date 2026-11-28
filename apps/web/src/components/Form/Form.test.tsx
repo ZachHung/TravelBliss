@@ -14,15 +14,12 @@ const formErrors: FormError<typeof initialValues> = {
   ],
 };
 
-const renderFailingForm = (extensions: Record<string, unknown>) =>
+const graphQLError = (extensions: Record<string, unknown>) =>
+  new CombinedGraphQLErrors({ errors: [{ message: 'taken', extensions }] });
+
+const renderForm = (onSubmit: () => Promise<void>) =>
   render(
-    <Form
-      initialValues={initialValues}
-      formErrors={formErrors}
-      onSubmit={() =>
-        Promise.reject(new CombinedGraphQLErrors({ errors: [{ message: 'taken', extensions }] }))
-      }
-    >
+    <Form initialValues={initialValues} formErrors={formErrors} onSubmit={onSubmit}>
       {(form) => (
         <>
           <TextInput label="First" key={form.key('first')} {...form.getInputProps('first')} />
@@ -31,6 +28,9 @@ const renderFailingForm = (extensions: Record<string, unknown>) =>
       )}
     </Form>
   );
+
+const renderFailingForm = (extensions: Record<string, unknown>) =>
+  renderForm(() => Promise.reject(graphQLError(extensions)));
 
 describe('Form', () => {
   it('shows only the message for the field the error names, on that field', async () => {
@@ -61,5 +61,37 @@ describe('Form', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+  });
+
+  it('clears the banner when the next submit succeeds', async () => {
+    const onSubmit = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(graphQLError({ code: ErrorCode.SOMETHING_WENT_WRONG }))
+      .mockResolvedValueOnce();
+    renderForm(onSubmit);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('lets a bug in onSubmit surface instead of showing it as a failed request', async () => {
+    const bug = new TypeError("Cannot read properties of undefined (reading 'y')");
+    // Mantine's onSubmit doesn't await the handler, so the rethrow ends as an unhandled rejection: catch it here
+    // instead of vitest's own listener, which would fail the run
+    const vitestListeners = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    const surfaced = new Promise((resolve) => process.once('unhandledRejection', resolve));
+    try {
+      renderForm(() => Promise.reject(bug));
+      await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+      expect(await surfaced).toBe(bug);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      vitestListeners.forEach((listener) => process.on('unhandledRejection', listener));
+    }
   });
 });
