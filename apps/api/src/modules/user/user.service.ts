@@ -1,10 +1,9 @@
 import { randomBytes } from 'crypto';
-import { compare, hash } from 'bcrypt';
 import { Raw, type EntityManager, type Repository } from 'typeorm';
-import { env } from '@/config/env';
 import { InjectRepository } from '@/core/module';
 import { Injectable } from '@/types/inversify';
 import { mutationReturn } from '@/utils/helpers';
+import { hashPassword, passwordMatches } from './password';
 import { User } from './user.entity';
 import {
   PasswordAlreadySetException,
@@ -12,7 +11,7 @@ import {
   UserNotFoundException,
   WrongPassException,
 } from './user.exception';
-import { ChangePasswordInput, LoginInput, RegisterInput } from './user.input';
+import { LoginInput, RegisterInput } from './user.input';
 
 @Injectable()
 export class UserService {
@@ -41,7 +40,7 @@ export class UserService {
       }
     }
 
-    const hashedPassword = await hash(input.password, env().API_SALT_ROUND);
+    const hashedPassword = await hashPassword(input.password);
 
     try {
       return await this.userRepository.save({ ...input, password: hashedPassword });
@@ -50,7 +49,7 @@ export class UserService {
     }
   }
 
-  /** Checks the credentials and returns the user; starting a session is SessionService's job. */
+  /** Checks the credentials and returns the user; signing in is CredentialService.signIn. */
   public async authenticate({ password, usernameOrEmailOrPhone }: LoginInput): Promise<User> {
     const user = await this.userRepository.findOneBy([
       { username: usernameOrEmailOrPhone },
@@ -61,8 +60,7 @@ export class UserService {
     if (!user) {
       throw new UserNotFoundException();
     }
-    // No password (linked sign-ins only) fails like a wrong one, so it reveals nothing more
-    if (!user.password || !(await compare(password, user.password))) {
+    if (!(await passwordMatches(user, password))) {
       throw new WrongPassException();
     }
     return user;
@@ -96,19 +94,14 @@ export class UserService {
     }
   }
 
-  public async changePassword(input: ChangePasswordInput, userId: string): Promise<User> {
-    const user = await this.findById(userId);
-    if (!user.password || !(await compare(input.oldPassword, user.password))) {
-      throw new WrongPassException();
-    }
-
-    const newPassword = await hash(input.newPassword, env().API_SALT_ROUND);
-    return this.editInfo({ password: newPassword }, userId);
+  /** Replaces the password. Storage only: a password change is CredentialService.changePassword, which ends sessions. */
+  public async writePassword(password: string, userId: string): Promise<User> {
+    return this.editInfo({ password: await hashPassword(password) }, userId);
   }
 
-  /** A first password for a user who joined through a linked sign-in; changing one goes through changePassword. */
+  /** A first password for a user who joined through a linked sign-in; changing one goes through writePassword. */
   public async setPassword(password: string, userId: string): Promise<User> {
-    const hashed = await hash(password, env().API_SALT_ROUND);
+    const hashed = await hashPassword(password);
     // One conditional UPDATE, not read-then-write: of two concurrent calls only the first finds no password
     const result = await this.userRepository
       .createQueryBuilder()

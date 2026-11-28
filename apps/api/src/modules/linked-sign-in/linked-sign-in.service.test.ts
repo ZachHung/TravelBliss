@@ -87,7 +87,7 @@ const setup = () => {
         return user;
       },
     } as never,
-    { start: vi.fn() } as never,
+    { start: vi.fn(), end: vi.fn(), endOtherSessions: vi.fn() } as never,
     {
       set: async (key: string, value: string) => store.set(key, value),
       getdel: async (key: string) => {
@@ -97,8 +97,11 @@ const setup = () => {
       },
     } as never
   );
-  const sessions = (service as unknown as { sessions: { start: ReturnType<typeof vi.fn> } })
-    .sessions;
+  const sessions = (
+    service as unknown as {
+      sessions: Record<'start' | 'end' | 'endOtherSessions', ReturnType<typeof vi.fn>>;
+    }
+  ).sessions;
   return { service, users, links, sessions, store, failNextLink };
 };
 
@@ -281,6 +284,16 @@ describe('LinkedSignInService', () => {
     // Has a password, so the linked sign-in can go
     await service.disconnect('l1', 'u-pass');
     expect(links).toMatchObject([{ id: 'l0' }]);
+  });
+
+  it('ends no session on disconnect: a provider account going away leaks no credential', async () => {
+    const { service, sessions } = setup();
+    await signIn(service, code({ email: null, providerUserId: 'g-2' }), 'u-pass');
+
+    await service.disconnect('l0', 'u-pass');
+
+    expect(sessions.end).not.toHaveBeenCalled();
+    expect(sessions.endOtherSessions).not.toHaveBeenCalled();
   });
 });
 
