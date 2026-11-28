@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { isFunction } from 'es-toolkit';
 import { Box, Button, Center, Stack, Text, type MantineStyleProps } from '@mantine/core';
 import { useForm, type UseFormInput, type UseFormReturnType } from '@mantine/form';
-import { errorDisplay, type FormError } from '@/errors/errorMessages';
+import { errorDisplay, isRequestError, type FormError } from '@/errors/errorMessages';
 
 type FormProps<V extends Record<string, any>> = UseFormInput<V> & {
   onSubmit: (values: V, event?: React.FormEvent<HTMLFormElement>) => Promise<void>;
@@ -37,6 +37,10 @@ const Form = <V extends Record<string, any>>({
     try {
       await onSubmit(values, event);
     } catch (error) {
+      // A bug in onSubmit is not a failed request: let it surface instead of showing it as one (Catch narrowly)
+      if (!isRequestError(error)) {
+        throw error;
+      }
       const shown = errorDisplay(error, formErrors);
       for (const { fieldName, message } of shown.fields) {
         form.setFieldError(String(fieldName), message);

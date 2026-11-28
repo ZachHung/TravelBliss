@@ -1,6 +1,6 @@
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { ErrorCode } from '@generated/codegen/enums';
-import { errorDisplay, errorMessage, type FormError } from './errorMessages';
+import { errorDisplay, errorMessage, isRequestError, type FormError } from './errorMessages';
 
 const formErrors: FormError<{ first: string; second: string }> = {
   [ErrorCode.USER_EXISTED]: [
@@ -47,5 +47,14 @@ describe('errorDisplay', () => {
     expect(
       errorDisplay(failed({ code: ErrorCode.USER_EXISTED, where: 'phone' }), formErrors)
     ).toEqual({ fields: [], banner: generic });
+  });
+});
+
+describe('isRequestError', () => {
+  it("is the API's errors, not a bug thrown by the caller's own code", () => {
+    expect(isRequestError(failed({ code: ErrorCode.USER_EXISTED }))).toBe(true);
+    expect(isRequestError(new TypeError("Cannot read properties of undefined (reading 'y')"))).toBe(
+      false
+    );
   });
 });

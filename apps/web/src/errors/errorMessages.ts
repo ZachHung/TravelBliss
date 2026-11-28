@@ -1,4 +1,5 @@
 import { CombinedGraphQLErrors } from '@apollo/client';
+import { LinkError } from '@apollo/client/errors';
 import { ErrorCode } from '@generated/codegen/enums';
 
 /** A form's messages for the error codes it expects, each on the field it belongs to. */
@@ -22,6 +23,10 @@ const messages: Partial<Record<ErrorCode, string>> = {
 /** The message for an error code shown on its own; anything else (an unknown code, none) gets a generic one. */
 export const errorMessage = (code: unknown): string =>
   messages[code as ErrorCode] ?? 'Something went wrong. Please try again.';
+
+/** Whether a request failed: the API's errors, or anything from Apollo's link chain (the network, a bad response). */
+export const isRequestError = (error: unknown): boolean =>
+  CombinedGraphQLErrors.is(error) || LinkError.is(error);
 
 /** Each error in a failed request, with its code and the field it names (`where`), if any. A network error has neither. */
 const errorsOf = (error: unknown): { code?: unknown; where?: unknown }[] =>
