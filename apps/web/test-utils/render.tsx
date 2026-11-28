@@ -9,11 +9,13 @@ import { theme } from '@/theme';
 type RenderOptions = {
   /** Apollo mocks served by `MockedProvider`. */
   mocks?: MockedProviderProps['mocks'];
+  /** A link to answer requests instead of `mocks`, e.g. the app's own session link in front of a fake API. */
+  link?: MockedProviderProps['link'];
   /** Wraps the UI in a `MemoryRouter` starting at this entry. Omit when the UI brings its own router. */
   route?: InitialEntry;
 };
 
-export function render(ui: ReactNode, { mocks = [], route }: RenderOptions = {}) {
+export function render(ui: ReactNode, { mocks = [], link, route }: RenderOptions = {}) {
   return testingLibraryRender(ui, {
     wrapper: ({ children }: { children: ReactNode }) => {
       const content =
@@ -24,7 +26,7 @@ export function render(ui: ReactNode, { mocks = [], route }: RenderOptions = {})
         );
 
       return (
-        <MockedProvider mocks={mocks} defaultOptions={apolloDefaultOptions}>
+        <MockedProvider mocks={mocks} link={link} defaultOptions={apolloDefaultOptions}>
           <MantineProvider theme={theme} env="test">
             {content}
           </MantineProvider>
