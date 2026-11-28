@@ -11,6 +11,8 @@ import { SignInProviderName, type ProviderProfile } from './providers/sign-in-pr
 
 const { GOOGLE } = SignInProviderName;
 const backing = useBackingServices();
+// Spies on shared objects (TypeORM caches one repository per entity) go after every test, even a failing one
+afterEach(() => vi.restoreAllMocks());
 
 // The fake provider's code is the profile it returns, so each test picks who signs in
 const fakeProvider = {
@@ -162,7 +164,6 @@ describe('LinkedSignInService against Postgres and Redis', () => {
 
     expect((await signIn(service, code())).result.error).toBe(ErrorCode.SOMETHING_WENT_WRONG);
     expect(await users.count()).toBe(1);
-    vi.restoreAllMocks();
   });
 
   it('sends a failed connect back to the account page, even when its flow is gone', async () => {

@@ -93,8 +93,8 @@ export default defineConfig({
       // text: the log; html: to browse; json-summary: the totals CI writes to the job summary
       reporter: ['text', 'html', 'json-summary'],
       include: ['src/**', '!src/migration/**'],
-      // The integration tests' own helpers, which vitest otherwise counts as source once they're imported
-      exclude: ['integration/**'],
+      // Test helpers, which vitest counts as source once imported; test files themselves it always leaves out
+      exclude: ['integration/**', 'src/**/*.fakes.ts'],
       provider: 'v8',
       // Today's numbers: raise them as tests are added, never lower them. Measured over both projects, so only by
       // test:integration. `pnpm test` runs the unit project alone with coverage off (--coverage.enabled=false):
