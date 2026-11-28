@@ -13,5 +13,10 @@ for (const name of [
   'API_POSTGRES_DB',
   'API_REDIS_URI',
 ]) {
-  process.env[name] = stack[name];
+  const value = stack[name];
+  // Unset would become the string "undefined", and fail later as a confusing connection error
+  if (value === undefined) {
+    throw new Error(`${name} is missing from .env.e2e`);
+  }
+  process.env[name] = value;
 }
