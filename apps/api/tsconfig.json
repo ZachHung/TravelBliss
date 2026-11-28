@@ -13,8 +13,8 @@
     "strict": true,
     "strictPropertyInitialization": false,
     "skipLibCheck": true,
-    "paths": { "@/*": ["./src/*"] },
+    "paths": { "@/*": ["./src/*"], "@integration/*": ["./integration/*"] },
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "vitest.setup.ts"]
+  "include": ["src/**/*.ts", "vitest.setup.ts", "integration/**/*.ts"]
 }

@@ -92,7 +92,8 @@ export default defineConfig({
       reportsDirectory: './generated/test/coverage',
       include: ['src/**', '!src/migration/**'],
       provider: 'v8',
-      // Today's numbers: raise them as tests are added, never lower them
+      // Today's numbers: raise them as tests are added, never lower them. Measured over both projects, so only by
+      // test:integration: `pnpm test` runs the unit project alone, without coverage
       thresholds: {
         lines: 69,
         branches: 76,
@@ -101,5 +102,21 @@ export default defineConfig({
       },
     },
     exclude: ['dist/**', 'node_modules/**'],
+    projects: [
+      // `pnpm test`: no Docker, nothing connects. `test:integration` runs this project too, for coverage
+      { extends: true, test: { name: 'unit', exclude: ['**/*.int.test.ts'] } },
+      // `test:integration` (#209): against real Postgres and Redis, which integration/stack.ts starts and removes
+      {
+        extends: true,
+        test: {
+          name: 'integration',
+          include: ['src/**/*.int.test.ts'],
+          setupFiles: ['./integration/setup.ts'],
+          globalSetup: './integration/stack.ts',
+          // One stack, emptied before each test: files take turns
+          fileParallelism: false,
+        },
+      },
+    ],
   },
 });

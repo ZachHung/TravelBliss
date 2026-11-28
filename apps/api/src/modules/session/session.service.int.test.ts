@@ -1,19 +1,23 @@
 import dayjs from 'dayjs';
 import { createCipheriv, randomBytes } from 'crypto';
+import { useBackingServices } from '@integration/backing-services';
 import { sign } from 'jsonwebtoken';
 import { ErrorCode } from '@/core/shared/error-code';
 import { UserNotFoundException } from '@/modules/user/user.exception';
-import { ctx, fakeRedis, fakeRes } from './session.fakes';
+import { ctx, fakeRes } from './session.fakes';
 import { SessionService } from './session.service';
 
+const backing = useBackingServices();
+
+// Real Redis: refresh tokens, the blacklist, valid-from, and their expiry. Users are not this module's storage
 const setup = () => {
-  const store = fakeRedis();
+  const store = backing.redis;
   const users = { findById: vi.fn().mockResolvedValue({ id: 'u1' }) };
-  const service = new SessionService(users as never, store as never);
+  const service = new SessionService(users as never, store);
   return { store, users, service };
 };
 
-describe('SessionService', () => {
+describe('SessionService against Redis', () => {
   it('rotates the refresh token, and rejects and revokes it when used twice', async () => {
     const { service, store } = setup();
     const startRes = fakeRes();
@@ -30,7 +34,7 @@ describe('SessionService', () => {
       extensions: { code: ErrorCode.INVALID_TOKEN },
     });
     // ...and reuse revoked the new token as well.
-    expect([...store.data.keys()].filter((key) => key.startsWith('refreshToken:'))).toEqual([]);
+    expect(await store.keys('refreshToken:*')).toEqual([]);
   });
 
   it('sets no refresh cookie unless the user asked to be remembered', async () => {
@@ -70,7 +74,7 @@ describe('SessionService', () => {
   it('authenticate rejects a token whose blacklist key is set', async () => {
     const { service, store } = setup();
     const { accessToken } = await service.start('u1', { remember: false }, ctx(fakeRes()));
-    store.data.set(`blacklist:${accessToken}`, accessToken);
+    await store.set(`blacklist:${accessToken}`, accessToken);
 
     expect(await service.authenticate(`Bearer ${accessToken}`)).toBeUndefined();
   });
@@ -108,7 +112,7 @@ describe('SessionService', () => {
     } as never);
 
     expect(ok).toBe(true);
-    expect(store.data.has('blacklist:access-token')).toBe(true);
+    expect(await store.exists('blacklist:access-token')).toBe(1);
   });
 
   it('clears the refresh cookie with the attributes it was set with', async () => {
@@ -151,7 +155,8 @@ describe('SessionService', () => {
       const { service, store } = setup();
       const res = fakeRes();
       await service.start('u1', { remember: true }, ctx(res));
-      const refreshToken = [...store.data.values()].find((value) => value.includes('.'))!;
+      const [key] = await store.keys('refreshToken:*');
+      const refreshToken = (await store.get(key))!;
 
       const next = fakeRes();
       await service.refresh(ctx(next, { tb_rf: legacyCbc(refreshToken) }));
@@ -173,8 +178,9 @@ describe('SessionService', () => {
   });
 
   describe('endOtherSessions', () => {
-    // Token times have one-second resolution, so the clock moves between "before" and "after"
-    beforeEach(() => vi.useFakeTimers({ now: new Date('2026-11-14T10:00:00Z') }));
+    // Token times have one-second resolution, so the clock moves between "before" and "after". Only Date is faked
+    // (ioredis needs real timers), from now: Redis expires keys by its own clock
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() }));
     afterEach(() => vi.useRealTimers());
 
     const signIn = async (service: SessionService) => {
@@ -187,7 +193,7 @@ describe('SessionService', () => {
       const { service } = setup();
       const phone = await signIn(service);
       const laptop = await signIn(service);
-      vi.advanceTimersByTime(2000);
+      vi.setSystemTime(Date.now() + 2000);
 
       const laptopRes = fakeRes();
       const fresh = await service.endOtherSessions({
@@ -213,7 +219,7 @@ describe('SessionService', () => {
     it('re-issues no refresh cookie when this device was not remembered', async () => {
       const { service } = setup();
       const { accessToken } = await service.start('u1', { remember: false }, ctx(fakeRes()));
-      vi.advanceTimersByTime(2000);
+      vi.setSystemTime(Date.now() + 2000);
 
       const res = fakeRes();
       await service.endOtherSessions({
@@ -227,14 +233,20 @@ describe('SessionService', () => {
 
   describe('session lifetime (idle 7d, absolute cap 20d in tests)', () => {
     const day = 24 * 60 * 60 * 1000;
-    const start = new Date('2026-11-14T10:00:00Z');
-    beforeEach(() => vi.useFakeTimers({ now: start }));
+    // From now, a whole second (token times are seconds): every expiry lies ahead of Redis' real clock
+    let start: Date;
+    beforeEach(() => {
+      start = new Date(Math.floor(Date.now() / 1000) * 1000);
+      vi.useFakeTimers({ toFake: ['Date'], now: start });
+    });
     afterEach(() => vi.useRealTimers());
 
     const cookieExpiry = (res: ReturnType<typeof fakeRes>) =>
       (res.options as Record<string, { expires: Date }>).tb_rf.expires.getTime();
-    const refreshKeyExpiry = (store: ReturnType<typeof setup>['store']) =>
-      [...store.expiresAt].find(([key]) => key.startsWith('refreshToken:'))![1] * 1000;
+    const refreshKeyExpiry = async (store: ReturnType<typeof setup>['store']) => {
+      const [key] = await store.keys('refreshToken:*');
+      return (await store.expiretime(key)) * 1000;
+    };
 
     // (idle timeout) nothing for longer than 7 days: the refresh token has expired
     it('ends an idle session after 7 days without a refresh', async () => {
@@ -254,7 +266,7 @@ describe('SessionService', () => {
       await service.start('u1', { remember: true }, ctx(res));
 
       expect(cookieExpiry(res)).toBe(start.getTime() + 7 * day);
-      expect(refreshKeyExpiry(store)).toBe(cookieExpiry(res));
+      expect(await refreshKeyExpiry(store)).toBe(cookieExpiry(res));
     });
 
     it('slides with activity but never past 20 days from the original sign-in', async () => {

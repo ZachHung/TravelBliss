@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import { Raw, type EntityManager, type Repository } from 'typeorm';
 import { InjectRepository } from '@/core/module';
+import { uniqueViolation } from '@/core/shared/unique-violation';
 import { Injectable } from '@/types/inversify';
 import { mutationReturn } from '@/utils/helpers';
 import { hashPassword, passwordMatches } from './password';
@@ -141,11 +142,12 @@ export class UserService {
 
   // Postgres unique violation (23505) -> the same error the pre-check gives, with the column name.
   private toUserExist(error: unknown): unknown {
-    const { code, detail } = (error as { driverError?: { code?: string; detail?: string } })
-      .driverError ?? { code: undefined, detail: undefined };
-    if (code !== '23505') {
+    const violation = uniqueViolation(error);
+    if (!violation) {
       return error;
     }
-    return new UserExistException(/Key \("?(\w+)"?\)/.exec(detail ?? '')?.[1] as keyof User);
+    return new UserExistException(
+      /Key \("?(\w+)"?\)/.exec(violation.detail ?? '')?.[1] as keyof User
+    );
   }
 }

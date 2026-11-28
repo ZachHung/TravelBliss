@@ -1,5 +1,6 @@
+import { useBackingServices } from '@integration/backing-services';
 import { ErrorCode } from '@/core/shared/error-code';
-import { ctx, fakeRedis, fakeRes } from '@/modules/session/session.fakes';
+import { ctx, fakeRes } from '@/modules/session/session.fakes';
 import { SessionService } from '@/modules/session/session.service';
 import { hashPassword } from '@/modules/user/password';
 import { type Context } from '@/types';
@@ -9,7 +10,9 @@ import { CredentialService } from './credential.service';
 const oldPassword = 'o'.repeat(9);
 const newPassword = 'n'.repeat(9);
 
-// The real SessionService over a fake Redis, so each test checks which tokens still sign in
+const backing = useBackingServices();
+
+// The real SessionService over real Redis, so each test checks which tokens still sign in
 const setup = async () => {
   const user = { id: 'u1', password: await hashPassword(oldPassword) };
   const users = {
@@ -18,7 +21,7 @@ const setup = async () => {
     writePassword: vi.fn(async () => user),
     setPassword: vi.fn(async () => user),
   };
-  const sessions = new SessionService(users as never, fakeRedis() as never);
+  const sessions = new SessionService(users as never, backing.redis);
   const credentials = new CredentialService(users as never, sessions);
   const signedIn = async (accessToken: string) => sessions.authenticate(`Bearer ${accessToken}`);
   return { users, sessions, credentials, signedIn };
@@ -34,7 +37,7 @@ const device = async ({ sessions, signedIn }: Awaited<ReturnType<typeof setup>>)
 
 describe('CredentialService', () => {
   // A token issued in the same second as the change survives it (endOtherSessions' shortcut), so time moves on
-  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-28T12:00:00Z') }));
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() }));
   afterEach(() => vi.useRealTimers());
   const later = () => vi.setSystemTime(Date.now() + 1000);
 
