@@ -90,7 +90,11 @@ export default defineConfig({
     coverage: {
       enabled: true,
       reportsDirectory: './generated/test/coverage',
+      // text: the log; html: to browse; json-summary: the totals CI writes to the job summary
+      reporter: ['text', 'html', 'json-summary'],
       include: ['src/**', '!src/migration/**'],
+      // The integration tests' own helpers, which vitest otherwise counts as source once they're imported
+      exclude: ['integration/**'],
       provider: 'v8',
       // Today's numbers: raise them as tests are added, never lower them. Measured over both projects, so only by
       // test:integration: `pnpm test` runs the unit project alone, without coverage
