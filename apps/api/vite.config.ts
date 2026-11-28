@@ -97,7 +97,9 @@ export default defineConfig({
       exclude: ['integration/**'],
       provider: 'v8',
       // Today's numbers: raise them as tests are added, never lower them. Measured over both projects, so only by
-      // test:integration: `pnpm test` runs the unit project alone, without coverage
+      // test:integration. `pnpm test` runs the unit project alone with coverage off (--coverage.enabled=false):
+      // session, linked sign-in and credential code is tested only against real Redis and Postgres, so a unit-only
+      // number (about 46%) would fail these thresholds without any test having gone (#209)
       thresholds: {
         lines: 69,
         branches: 76,
