@@ -75,14 +75,11 @@ describe('UserService without a password', () => {
   // Built at runtime: secret scanners flag password-like literals, even in tests
   const guess = 'x'.repeat(9);
 
-  it('fails password sign-in and password change as a wrong password', async () => {
+  it('fails password sign-in as a wrong password', async () => {
     const { service } = setupLinkedOnly();
 
     await expect(
       service.authenticate({ usernameOrEmailOrPhone: 'g', password: guess } as never)
-    ).rejects.toMatchObject({ extensions: { code: ErrorCode.WRONG_PASSWORD } });
-    await expect(
-      service.changePassword({ oldPassword: guess, newPassword: guess }, 'u2')
     ).rejects.toMatchObject({ extensions: { code: ErrorCode.WRONG_PASSWORD } });
   });
 

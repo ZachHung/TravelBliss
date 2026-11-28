@@ -145,7 +145,7 @@ export class LinkedSignInService {
     return this.links.find({ where: { userId }, order: { createdAt: 'ASC' } });
   }
 
-  /** Removes one linked sign-in, unless it is the user's last way to sign in. */
+  /** Removes one linked sign-in, unless it is the user's last way to sign in. Ends no session (a credential event, see CredentialService). */
   public async disconnect(linkId: string, userId: string): Promise<void> {
     await this.links.manager.transaction(async (manager) => {
       // Locks the user's row: a concurrent disconnect waits here, then counts what this one left

@@ -32,6 +32,11 @@ _Avoid_: persistent login, long session
 Signing a user out on every browser except the current one, as happens when they change their password.
 _Avoid_: logout-all, revoke all, global sign-out
 
+**Credential event**:
+A change to how a user proves who they are: signing in, changing or setting a password, or disconnecting a linked
+sign-in. Each one decides which sessions it starts or ends.
+_Avoid_: auth action, account change
+
 ### Errors
 
 **Error code**:

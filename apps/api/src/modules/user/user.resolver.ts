@@ -1,5 +1,6 @@
 import { Arg, Authorized, Ctx, Mutation, Query, Resolver } from 'type-graphql';
 import { SignedInUser } from '@/core/middlewares/signed-in-user.decorator';
+import { CredentialService } from '@/modules/credential/credential.service';
 import { SessionService } from '@/modules/session/session.service';
 import { UserTokens } from '@/modules/session/session.type';
 import type { Context } from '@/types';
@@ -20,7 +21,8 @@ import { UserService } from './user.service';
 export class UserResolver {
   constructor(
     @Inject(UserService) private readonly userService: UserService,
-    @Inject(SessionService) private readonly sessionService: SessionService
+    @Inject(SessionService) private readonly sessionService: SessionService,
+    @Inject(CredentialService) private readonly credentials: CredentialService
   ) {}
 
   @Authorized()
@@ -44,8 +46,7 @@ export class UserResolver {
 
   @Mutation((_type) => UserTokens)
   public async login(@Arg('input') input: LoginInput, @Ctx() ctx: Context): Promise<UserTokens> {
-    const user = await this.userService.authenticate(input);
-    return this.sessionService.start(user.id, { remember: !!input.hasRefresh }, ctx);
+    return this.credentials.signIn(input, ctx);
   }
 
   @Mutation((_type) => UserTokens)
@@ -69,24 +70,22 @@ export class UserResolver {
     return response;
   }
 
-  // Returns fresh tokens: changing the password ends every other session, including this device's old token
+  // Fresh tokens: changing the password ends every other session, this device's old token included
   @Authorized()
   @Mutation((_type) => UserTokens)
   public async changePasswordUser(
     @Arg('input') input: ChangePasswordInput,
     @Ctx() ctx: Required<Context>
   ): Promise<UserTokens> {
-    await this.userService.changePassword(input, ctx.auth.user.id);
-    return this.sessionService.endOtherSessions(ctx);
+    return this.credentials.changePassword(input, ctx);
   }
 
-  // No other session to end: until now this user could only sign in through a linked sign-in
   @Authorized()
   @Mutation((_type) => User)
   public async setPassword(
     @Arg('input') input: SetPasswordInput,
     @SignedInUser() user: User
   ): Promise<User> {
-    return this.userService.setPassword(input.password, user.id);
+    return this.credentials.setPassword(input.password, user.id);
   }
 }
