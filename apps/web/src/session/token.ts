@@ -47,8 +47,9 @@ export const refreshFromCookie = (uri: string | undefined): Promise<string | nul
       body: JSON.stringify({ operationName: 'RefreshToken', query: print(REFRESH_TOKEN) }),
     })
   )
+    // An answer without a token (no cookie, or the API refused it) is the one expected failure: a guest. A failed
+    // fetch or an unreadable body rejects instead, so an outage shows as one and keeps the token it had
     .then(async (res) => (await res.json()).data?.refreshToken?.accessToken ?? null)
-    .catch(() => null)
     .then((refreshed: string | null) => {
       token = refreshed;
       return refreshed;

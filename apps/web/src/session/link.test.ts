@@ -7,7 +7,7 @@ import {
 } from '@apollo/client';
 import { Observable } from 'rxjs';
 import { createSessionLink } from './link';
-import { signedIn, signedOut } from './token';
+import { accessToken, signedIn, signedOut } from './token';
 
 const query = gql`
   query Q {
@@ -81,6 +81,23 @@ describe('createSessionLink', () => {
 
     expect(seen).toHaveLength(1);
     expect(CombinedGraphQLErrors.is(result)).toBe(true);
+  });
+
+  it('fails with the outage, not as a sign-out, when the refresh itself fails, and keeps the token', async () => {
+    signedIn('expired');
+    const { fetchMock, run } = setup(
+      new Response(JSON.stringify({ data: { refreshToken: { accessToken: 'good' } } }))
+    );
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response('<html>502 Bad Gateway</html>', { status: 502 }));
+
+    for (const outage of [await run(), await run()]) {
+      expect(CombinedGraphQLErrors.is(outage)).toBe(false);
+      expect(accessToken()).toBe('expired');
+    }
+    // Nothing left pending: the next request refreshes again, and this time it works
+    expect(await run()).toMatchObject({ data: { me: { id: '1' } } });
   });
 
   it('lets one tab refresh at a time, so two tabs never spend the same refresh cookie', async () => {
