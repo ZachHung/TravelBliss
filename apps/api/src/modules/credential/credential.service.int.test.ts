@@ -1,8 +1,7 @@
 import { useBackingServices } from '@integration/backing-services';
-import { ctx, fakeRes } from '@/modules/session/session.fakes';
+import { memoryCookie } from '@/modules/session/session.fakes';
 import { SessionService } from '@/modules/session/session.service';
 import { hashPassword } from '@/modules/user/password';
-import { type Context } from '@/types';
 import { CredentialService } from './credential.service';
 
 // Built at runtime: secret scanners flag password-like literals, even in tests
@@ -26,12 +25,11 @@ const setup = async () => {
   return { users, sessions, credentials, signedIn };
 };
 
-/** A device signed in with Remember Me: its access token, and its request context for the next call. */
-const device = async ({ sessions, signedIn }: Awaited<ReturnType<typeof setup>>) => {
-  const res = fakeRes();
-  const { accessToken } = await sessions.start('u1', { remember: true }, ctx(res));
-  const auth = (await signedIn(accessToken))!;
-  return { accessToken, res, ctx: { ...ctx(fakeRes(), res.cookies), auth } as Required<Context> };
+/** A device signed in with Remember Me: its access token, and the refresh cookie it keeps. */
+const device = async ({ sessions }: Awaited<ReturnType<typeof setup>>) => {
+  const cookie = memoryCookie();
+  const { accessToken } = await sessions.start('u1', { remember: true }, cookie);
+  return { accessToken, cookie };
 };
 
 describe('CredentialService against Redis', () => {
@@ -48,13 +46,14 @@ describe('CredentialService against Redis', () => {
 
     const { accessToken } = await env.credentials.changePassword(
       { oldPassword, newPassword },
-      thisDevice.ctx
+      'u1',
+      thisDevice.cookie
     );
 
     expect(env.users.writePassword).toHaveBeenCalledWith(newPassword, 'u1');
     expect(await env.signedIn(thisDevice.accessToken)).toBeUndefined();
     expect(await env.signedIn(otherDevice.accessToken)).toBeUndefined();
-    await expect(env.sessions.refresh(ctx(fakeRes(), otherDevice.res.cookies))).rejects.toThrow();
+    await expect(env.sessions.refresh(otherDevice.cookie)).rejects.toThrow();
     expect(await env.signedIn(accessToken)).toMatchObject({ user: { id: 'u1' } });
   });
 

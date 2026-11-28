@@ -1,21 +1,24 @@
-import { type Context } from '@/types';
+import { type RefreshCookie } from './refresh-cookie';
 
-// Records the cookie the service sets, so it can be sent back on the next request.
-export const fakeRes = () => {
-  const res = { cookies: {} as Record<string, string>, cleared: [] as string[] } as Record<
-    string,
-    unknown
-  > & { cookies: Record<string, string>; cleared: string[] };
-  res.options = {} as Record<string, { expires?: Date }>;
-  res.cookie = (name: string, value: string, options: { expires?: Date }) => {
-    (res.options as Record<string, { expires?: Date }>)[name] = options;
-    res.cookies[name] = value;
+type MemoryCookie = RefreshCookie & { token?: string; exp?: number; cleared: boolean };
+
+/**
+ * A RefreshCookie in memory: what a browser keeps and sends back. A new one starts empty, or holding the token
+ * another sent (`memoryCookie(other.token)`: a second request from the same browser, after the first was answered).
+ */
+export const memoryCookie = (sent?: string): MemoryCookie => {
+  const cookie: MemoryCookie = {
+    token: sent,
+    cleared: false,
+    read: () => cookie.token,
+    write: (token, exp) => {
+      cookie.token = token;
+      cookie.exp = exp;
+    },
+    clear: () => {
+      cookie.token = undefined;
+      cookie.cleared = true;
+    },
   };
-  res.clearCookie = (name: string, options?: object) => {
-    res.cleared.push(name);
-    (res.options as Record<string, object | undefined>)[`cleared:${name}`] = options;
-  };
-  return res;
+  return cookie;
 };
-export const ctx = (res: ReturnType<typeof fakeRes>, cookies = {}) =>
-  ({ res, req: { cookies } }) as unknown as Context;

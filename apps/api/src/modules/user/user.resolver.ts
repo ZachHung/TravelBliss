@@ -1,6 +1,7 @@
 import { Arg, Authorized, Ctx, Mutation, Query, Resolver } from 'type-graphql';
 import { SignedInUser } from '@/core/middlewares/signed-in-user.decorator';
 import { CredentialService } from '@/modules/credential/credential.service';
+import { httpRefreshCookie } from '@/modules/session/refresh-cookie';
 import { SessionService } from '@/modules/session/session.service';
 import { UserTokens } from '@/modules/session/session.type';
 import type { Context } from '@/types';
@@ -46,18 +47,18 @@ export class UserResolver {
 
   @Mutation((_type) => UserTokens)
   public async login(@Arg('input') input: LoginInput, @Ctx() ctx: Context): Promise<UserTokens> {
-    return this.credentials.signIn(input, ctx);
+    return this.credentials.signIn(input, httpRefreshCookie(ctx));
   }
 
   @Mutation((_type) => UserTokens)
   public async refreshToken(@Ctx() ctx: Context): Promise<UserTokens> {
-    return this.sessionService.refresh(ctx);
+    return this.sessionService.refresh(httpRefreshCookie(ctx));
   }
 
   @Authorized()
   @Mutation(() => Boolean)
   public async logout(@Ctx() ctx: Required<Context>): Promise<boolean> {
-    return this.sessionService.end(ctx);
+    return this.sessionService.end(ctx.auth, httpRefreshCookie(ctx));
   }
 
   @Authorized()
@@ -77,7 +78,7 @@ export class UserResolver {
     @Arg('input') input: ChangePasswordInput,
     @Ctx() ctx: Required<Context>
   ): Promise<UserTokens> {
-    return this.credentials.changePassword(input, ctx);
+    return this.credentials.changePassword(input, ctx.auth.user.id, httpRefreshCookie(ctx));
   }
 
   @Authorized()

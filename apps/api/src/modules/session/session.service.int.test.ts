@@ -1,8 +1,7 @@
 import dayjs from 'dayjs';
-import { createCipheriv, randomBytes } from 'crypto';
 import { useBackingServices } from '@integration/backing-services';
 import { ErrorCode } from '@/core/shared/error-code';
-import { ctx, fakeRes } from './session.fakes';
+import { memoryCookie } from './session.fakes';
 import { SessionService } from './session.service';
 
 const backing = useBackingServices();
@@ -18,95 +17,70 @@ const setup = () => {
 describe('SessionService against Redis', () => {
   it('rotates the refresh token, and rejects and revokes it when used twice', async () => {
     const { service, store } = setup();
-    const startRes = fakeRes();
-    await service.start('u1', { remember: true }, ctx(startRes));
-    const cookies = startRes.cookies;
+    const started = memoryCookie();
+    await service.start('u1', { remember: true }, started);
 
-    const firstRes = fakeRes();
-    const first = await service.refresh(ctx(firstRes, cookies));
-    expect(first.accessToken).toBeTruthy();
-    expect(Object.keys(firstRes.cookies)).toEqual(['tb_rf']);
+    const first = memoryCookie(started.token);
+    expect((await service.refresh(first)).accessToken).toBeTruthy();
+    expect(first.token).not.toBe(started.token);
 
-    // The old cookie is now a used token.
-    await expect(service.refresh(ctx(fakeRes(), cookies))).rejects.toMatchObject({
+    // The old token is now a used one...
+    await expect(service.refresh(memoryCookie(started.token))).rejects.toMatchObject({
       extensions: { code: ErrorCode.INVALID_TOKEN },
     });
-    // ...and reuse revoked the new token as well.
+    // ...and reusing it revoked the new token as well
     expect(await store.keys('refreshToken:*')).toEqual([]);
   });
 
   it('refuses to refresh without a cookie, or for a user that no longer exists', async () => {
     const { service, users } = setup();
-    await expect(service.refresh(ctx(fakeRes()))).rejects.toMatchObject({
+    await expect(service.refresh(memoryCookie())).rejects.toMatchObject({
       extensions: { code: ErrorCode.INVALID_COOKIES },
     });
 
-    const startRes = fakeRes();
-    await service.start('u1', { remember: true }, ctx(startRes));
+    const started = memoryCookie();
+    await service.start('u1', { remember: true }, started);
     users.findById.mockRejectedValue(new Error('gone'));
-    await expect(service.refresh(ctx(fakeRes(), startRes.cookies))).rejects.toThrow('gone');
+    await expect(service.refresh(memoryCookie(started.token))).rejects.toThrow('gone');
   });
 
   it('authenticate accepts a valid access token, and rejects it after end()', async () => {
     const { service } = setup();
-    const { accessToken } = await service.start('u1', { remember: false }, ctx(fakeRes()));
+    const { accessToken } = await service.start('u1', { remember: false }, memoryCookie());
     const header = `Bearer ${accessToken}`;
 
     const auth = await service.authenticate(header);
     expect(auth).toMatchObject({ user: { id: 'u1' }, token: accessToken });
 
-    await service.end({ auth, req: { cookies: {} }, res: fakeRes() } as never);
+    await service.end(auth!, memoryCookie());
 
     expect(await service.authenticate(header)).toBeUndefined();
   });
 
   it('authenticate rejects a token whose blacklist key is set', async () => {
     const { service, store } = setup();
-    const { accessToken } = await service.start('u1', { remember: false }, ctx(fakeRes()));
+    const { accessToken } = await service.start('u1', { remember: false }, memoryCookie());
     await store.set(`blacklist:${accessToken}`, accessToken);
 
     expect(await service.authenticate(`Bearer ${accessToken}`)).toBeUndefined();
   });
 
-  it('end blocks the access token even without a refresh cookie', async () => {
+  it('end blocks the access token even without a refresh cookie, and deletes the refresh token it was sent', async () => {
     const { service, store } = setup();
+    const remembered = memoryCookie();
+    await service.start('u1', { remember: true }, remembered);
+    const auth = {
+      user: { id: 'u1' },
+      token: 'access-token',
+      exp: dayjs().add(1, 'hour').unix(),
+    } as never;
 
-    const ok = await service.end({
-      auth: { user: { id: 'u1' }, token: 'access-token', exp: dayjs().add(1, 'hour').unix() },
-      req: { cookies: {} },
-      res: fakeRes(),
-    } as never);
-
-    expect(ok).toBe(true);
+    expect(await service.end(auth, memoryCookie())).toBe(true);
     expect(await store.exists('blacklist:access-token')).toBe(1);
-  });
 
-  describe('refresh cookie encryption', () => {
-    // A cookie as written before the switch to AES-256-GCM
-    const legacyCbc = (text: string) => {
-      const iv = randomBytes(16);
-      const cipher = createCipheriv(
-        // eslint-disable-next-line sonarjs/encryption-secure-mode -- builds a pre-GCM cookie on purpose
-        'aes-256-cbc',
-        Buffer.from(process.env.API_ENCRYPTION_KEY!),
-        iv
-      );
-      const encrypted = Buffer.concat([cipher.update(text), cipher.final()]);
-      return `${iv.toString('hex')}:${encrypted.toString('hex')}`;
-    };
-
-    it('still accepts a CBC cookie from before the switch, and rewrites it as GCM', async () => {
-      const { service, store } = setup();
-      const res = fakeRes();
-      await service.start('u1', { remember: true }, ctx(res));
-      const [key] = await store.keys('refreshToken:*');
-      const refreshToken = (await store.get(key))!;
-
-      const next = fakeRes();
-      await service.refresh(ctx(next, { tb_rf: legacyCbc(refreshToken) }));
-
-      expect(next.cookies.tb_rf).toMatch(/^gcm:/);
-    });
+    expect(await service.end(auth, remembered)).toBe(true);
+    expect(await store.keys('refreshToken:*')).toEqual([]);
+    expect(remembered.cleared).toBe(true);
   });
 
   describe('endOtherSessions', () => {
@@ -116,9 +90,9 @@ describe('SessionService against Redis', () => {
     afterEach(() => vi.useRealTimers());
 
     const signIn = async (service: SessionService) => {
-      const res = fakeRes();
-      const { accessToken } = await service.start('u1', { remember: true }, ctx(res));
-      return { accessToken, cookies: res.cookies };
+      const cookie = memoryCookie();
+      const { accessToken } = await service.start('u1', { remember: true }, cookie);
+      return { accessToken, cookie };
     };
 
     it('revokes every other device, access and refresh tokens alike, and keeps this one signed in', async () => {
@@ -127,39 +101,32 @@ describe('SessionService against Redis', () => {
       const laptop = await signIn(service);
       vi.setSystemTime(Date.now() + 2000);
 
-      const laptopRes = fakeRes();
-      const fresh = await service.endOtherSessions({
-        ...ctx(laptopRes, laptop.cookies),
-        auth: { user: { id: 'u1' }, token: laptop.accessToken, exp: 0 },
-      } as never);
+      const fresh = await service.endOtherSessions('u1', laptop.cookie);
 
-      // The phone: its unexpired access token stops working, and so does its refresh cookie
+      // The phone: its unexpired access token stops working, and so does its refresh token
       expect(await service.authenticate(`Bearer ${phone.accessToken}`)).toBeUndefined();
-      await expect(service.refresh(ctx(fakeRes(), phone.cookies))).rejects.toMatchObject({
+      await expect(service.refresh(memoryCookie(phone.cookie.token))).rejects.toMatchObject({
         extensions: { code: ErrorCode.INVALID_TOKEN },
       });
-      // The laptop's old token too; the fresh pair works, and the refresh cookie was re-issued
+      // The laptop's old token too; the fresh pair works, and its refresh cookie was re-issued
       expect(await service.authenticate(`Bearer ${laptop.accessToken}`)).toBeUndefined();
       expect(await service.authenticate(`Bearer ${fresh.accessToken}`)).toMatchObject({
         user: { id: 'u1' },
       });
-      await expect(service.refresh(ctx(fakeRes(), laptopRes.cookies))).resolves.toMatchObject({
+      await expect(service.refresh(memoryCookie(laptop.cookie.token))).resolves.toMatchObject({
         accessToken: expect.any(String),
       });
     });
 
     it('re-issues no refresh cookie when this device was not remembered', async () => {
       const { service } = setup();
-      const { accessToken } = await service.start('u1', { remember: false }, ctx(fakeRes()));
+      await service.start('u1', { remember: false }, memoryCookie());
       vi.setSystemTime(Date.now() + 2000);
 
-      const res = fakeRes();
-      await service.endOtherSessions({
-        ...ctx(res),
-        auth: { user: { id: 'u1' }, token: accessToken, exp: 0 },
-      } as never);
+      const cookie = memoryCookie();
+      await service.endOtherSessions('u1', cookie);
 
-      expect(res.cookies).toEqual({});
+      expect(cookie.token).toBeUndefined();
     });
   });
 
@@ -173,8 +140,8 @@ describe('SessionService against Redis', () => {
     });
     afterEach(() => vi.useRealTimers());
 
-    const cookieExpiry = (res: ReturnType<typeof fakeRes>) =>
-      (res.options as Record<string, { expires: Date }>).tb_rf.expires.getTime();
+    // When the browser will drop the cookie: the expiry the rules handed the cookie
+    const cookieExpiry = (cookie: ReturnType<typeof memoryCookie>) => cookie.exp! * 1000;
     const refreshKeyExpiry = async (store: ReturnType<typeof setup>['store']) => {
       const [key] = await store.keys('refreshToken:*');
       return (await store.expiretime(key)) * 1000;
@@ -183,47 +150,44 @@ describe('SessionService against Redis', () => {
     // (idle timeout) nothing for longer than 7 days: the refresh token has expired
     it('ends an idle session after 7 days without a refresh', async () => {
       const { service } = setup();
-      const res = fakeRes();
-      await service.start('u1', { remember: true }, ctx(res));
+      const cookie = memoryCookie();
+      await service.start('u1', { remember: true }, cookie);
 
       vi.setSystemTime(start.getTime() + 8 * day);
-      await expect(service.refresh(ctx(fakeRes(), res.cookies))).rejects.toMatchObject({
+      await expect(service.refresh(cookie)).rejects.toMatchObject({
         extensions: { code: ErrorCode.INVALID_TOKEN },
       });
     });
 
     it('expires the cookie, the refresh token and its Redis key together', async () => {
       const { service, store } = setup();
-      const res = fakeRes();
-      await service.start('u1', { remember: true }, ctx(res));
+      const cookie = memoryCookie();
+      await service.start('u1', { remember: true }, cookie);
 
-      expect(cookieExpiry(res)).toBe(start.getTime() + 7 * day);
-      expect(await refreshKeyExpiry(store)).toBe(cookieExpiry(res));
+      expect(cookieExpiry(cookie)).toBe(start.getTime() + 7 * day);
+      expect(await refreshKeyExpiry(store)).toBe(cookieExpiry(cookie));
     });
 
     it('slides with activity but never past 20 days from the original sign-in', async () => {
       const { service } = setup();
-      const first = fakeRes();
-      await service.start('u1', { remember: true }, ctx(first));
+      const cookie = memoryCookie();
+      await service.start('u1', { remember: true }, cookie);
 
       vi.setSystemTime(start.getTime() + 5 * day);
-      const second = fakeRes();
-      await service.refresh(ctx(second, first.cookies));
-      expect(cookieExpiry(second)).toBe(start.getTime() + 12 * day);
+      await service.refresh(cookie);
+      expect(cookieExpiry(cookie)).toBe(start.getTime() + 12 * day);
 
       vi.setSystemTime(start.getTime() + 10 * day);
-      const later = fakeRes();
-      await service.refresh(ctx(later, second.cookies));
-      expect(cookieExpiry(later)).toBe(start.getTime() + 17 * day);
+      await service.refresh(cookie);
+      expect(cookieExpiry(cookie)).toBe(start.getTime() + 17 * day);
 
       vi.setSystemTime(start.getTime() + 16 * day);
-      const third = fakeRes();
-      await service.refresh(ctx(third, later.cookies));
+      await service.refresh(cookie);
       // Idle would give day 23; the cap from the day-0 sign-in wins
-      expect(cookieExpiry(third)).toBe(start.getTime() + 20 * day);
+      expect(cookieExpiry(cookie)).toBe(start.getTime() + 20 * day);
 
       vi.setSystemTime(start.getTime() + 21 * day);
-      await expect(service.refresh(ctx(fakeRes(), third.cookies))).rejects.toMatchObject({
+      await expect(service.refresh(cookie)).rejects.toMatchObject({
         extensions: { code: ErrorCode.INVALID_TOKEN },
       });
     });
