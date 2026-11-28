@@ -31,7 +31,9 @@ export default function setup() {
     try {
       down();
     } catch (cleanup) {
-      console.error('Removing the integration stack failed as well; remove it by hand:', cleanup);
+      process.stderr.write(
+        `Removing the integration stack failed as well; remove it by hand: ${cleanup}\n`
+      );
     }
     throw error;
   }
