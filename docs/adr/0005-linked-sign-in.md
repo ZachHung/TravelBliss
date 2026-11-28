@@ -35,6 +35,10 @@ in `SessionService.start`, which sets the `rf` cookie the web app refreshes from
   - Even Google's `email_verified` is not enough: registration here does not verify emails, so whoever registered an
     address first (maybe not its owner) would keep a working password into the account the owner then signs in to.
     Revisit once registration verifies emails.
+  - **Only a verified email is kept** (amended 2026-11-28, #126). A new user gets the provider's email only when the
+    provider says it verified it (Google's `email_verified`); otherwise `email` stays null, so an unverified address
+    can neither clash nor be claimed by someone who doesn't own it. Facebook's API never says, so its emails are
+    dropped until users can verify one here (#120).
 - **Password, email, phone and birthday become nullable**; the username is generated. A user without a password
   cannot use password sign-in until they set one (`setPassword`), and cannot disconnect their last linked sign-in.
 - **Every linked sign-in starts a remembered session**, with the lifetimes of ADR 0004.

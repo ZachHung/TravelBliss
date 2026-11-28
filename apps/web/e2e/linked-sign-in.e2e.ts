@@ -11,13 +11,17 @@ const profile = {
 const password = 'x'.repeat(10);
 
 /** Through the Dev provider's consent page and back, as a provider redirect would go. */
-const continueWithDev = async (page: Page, email = profile.email) => {
+const continueWithDev = async (
+  page: Page,
+  { email = profile.email, providerUserId = profile.providerUserId, emailVerified = true } = {}
+) => {
   await page.goto('/sign-in');
   await page.getByRole('button', { name: 'Continue with Dev test user' }).click();
   await expect(page.getByRole('heading', { name: 'Dev sign-in' })).toBeVisible();
-  await page.getByLabel('Provider user id').fill(profile.providerUserId);
+  await page.getByLabel('Provider user id').fill(providerUserId);
   await page.getByLabel('Full name').fill(profile.fullName);
-  await page.getByLabel(/^Email/).fill(email);
+  await page.getByLabel(/^Email \(/).fill(email);
+  await page.getByLabel('Email verified by the provider').setChecked(emailVerified);
   await page.getByRole('button', { name: 'Continue' }).click();
 };
 
@@ -48,8 +52,17 @@ test('sign in through a provider, set a password, disconnect, and be refused by 
   await test.step('signed out, the same provider account is refused: its email now belongs to a user', async () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     // Upper case: the provider may report the address in a different case than the user has
-    await continueWithDev(page, profile.email.toUpperCase());
+    await continueWithDev(page, { email: profile.email.toUpperCase() });
     await expect(page).toHaveURL(/\/sign-in\?error=EMAIL_TAKEN_SIGN_IN_TO_LINK$/);
     await expect(page.getByText(/an account with this email already exists/i)).toBeVisible();
+  });
+
+  await test.step('an unverified email is not kept, so it cannot clash: a new provider account signs in', async () => {
+    await continueWithDev(page, {
+      providerUserId: `${profile.providerUserId}-b`,
+      emailVerified: false,
+    });
+    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   });
 });

@@ -14,6 +14,8 @@ export interface ProviderProfile {
   /** The provider's stable id for this person: the only thing a linked sign-in is matched on. */
   providerUserId: string;
   email: string | null;
+  /** Whether the provider says it confirmed the email. Only a verified email is kept (#126). */
+  emailVerified: boolean;
   fullName: string;
 }
 

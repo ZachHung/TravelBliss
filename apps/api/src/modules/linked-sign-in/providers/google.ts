@@ -1,7 +1,25 @@
 import { decodeIdToken, Google } from 'arctic';
-import { callbackUrl, SignInProviderName, type SignInProvider } from './sign-in-provider';
+import {
+  callbackUrl,
+  SignInProviderName,
+  type ProviderProfile,
+  type SignInProvider,
+} from './sign-in-provider';
 
-type GoogleClaims = { sub: string; email?: string; name?: string };
+type GoogleClaims = { sub: string; email?: string; email_verified?: unknown; name?: string };
+
+/** The profile in Google's id token. Verified only when the claim is exactly `true`: anything else keeps no email. */
+export const googleProfile = ({
+  sub,
+  email,
+  email_verified: emailVerified,
+  name,
+}: GoogleClaims): ProviderProfile => ({
+  providerUserId: sub,
+  email: email ?? null,
+  emailVerified: emailVerified === true,
+  fullName: name ?? email ?? 'Google user',
+});
 
 export const google = (clientId: string, clientSecret: string): SignInProvider => {
   const client = new Google(clientId, clientSecret, callbackUrl(SignInProviderName.GOOGLE));
@@ -12,12 +30,7 @@ export const google = (clientId: string, clientSecret: string): SignInProvider =
     fetchProfile: async (code, codeVerifier) => {
       const tokens = await client.validateAuthorizationCode(code, codeVerifier);
       // Received straight from Google's token endpoint over TLS, so the signature needs no check (OIDC Core 3.1.3.7)
-      const { sub, email, name } = decodeIdToken(tokens.idToken()) as GoogleClaims;
-      return {
-        providerUserId: sub,
-        email: email ?? null,
-        fullName: name ?? email ?? 'Google user',
-      };
+      return googleProfile(decodeIdToken(tokens.idToken()) as GoogleClaims);
     },
   };
 };
