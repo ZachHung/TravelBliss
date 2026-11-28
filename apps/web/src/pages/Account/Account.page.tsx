@@ -14,15 +14,14 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import Form, { type FormError } from '@/components/Form/Form';
+import Form from '@/components/Form/Form';
 import {
-  errorCodeOf,
   LinkedSignInAlert,
-  linkedSignInErrorMessage,
   ProviderButton,
   providerDetails,
   useStartLinkedSignIn,
 } from '@/components/LinkedSignIn/LinkedSignIn';
+import { errorDisplay, type FormError } from '@/errors/errorMessages';
 import { DISCONNECT_LINKED_SIGN_IN, SET_PASSWORD } from '@/graphql/mutations/linkedSignIn';
 import { LINKED_SIGN_IN_PROVIDERS, SIGN_IN_METHODS } from '@/graphql/queries/linkedSignIn';
 import createValidationSchema from '@/validations';
@@ -101,7 +100,7 @@ const SignInMethods = ({ me }: { me: Me }) => {
         )}
         {error && (
           <Text c="red" size="sm" role="alert">
-            {linkedSignInErrorMessage(errorCodeOf(error))}
+            {errorDisplay(error).banner}
           </Text>
         )}
       </Stack>

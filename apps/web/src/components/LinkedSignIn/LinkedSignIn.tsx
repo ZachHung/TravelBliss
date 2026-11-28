@@ -1,7 +1,5 @@
 import { useState } from 'react';
-import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
-import { ErrorCode } from '@generated/codegen/enums';
 import { type SignInProviderName } from '@generated/codegen/graphql';
 import {
   IconAlertCircle,
@@ -12,6 +10,7 @@ import {
 } from '@tabler/icons-react';
 import { useSearchParams } from 'react-router';
 import { Alert, Button, Divider, Stack, Text, type ButtonProps } from '@mantine/core';
+import { errorDisplay, errorMessage } from '@/errors/errorMessages';
 import { START_LINKED_SIGN_IN } from '@/graphql/mutations/linkedSignIn';
 import { LINKED_SIGN_IN_PROVIDERS } from '@/graphql/queries/linkedSignIn';
 
@@ -21,23 +20,6 @@ export const providerDetails: Record<SignInProviderName, { label: string; icon: 
   FACEBOOK: { label: 'Facebook', icon: IconBrandFacebook },
   DEV: { label: 'Dev test user', icon: IconFlask },
 };
-
-const errorMessages: Partial<Record<ErrorCode, string>> = {
-  [ErrorCode.LINKED_SIGN_IN_FAILED]:
-    'Signing in with the provider did not complete. Please try again.',
-  [ErrorCode.EMAIL_TAKEN_SIGN_IN_TO_LINK]:
-    'An account with this email already exists. Sign in with your password, then connect the provider from your account page.',
-  [ErrorCode.LINKED_SIGN_IN_TAKEN]:
-    'That provider account is already linked to another TravelBliss user.',
-  [ErrorCode.LAST_SIGN_IN_METHOD]: 'Set a password before disconnecting your only way to sign in.',
-};
-
-export const linkedSignInErrorMessage = (code: unknown) =>
-  errorMessages[code as ErrorCode] ?? 'Something went wrong. Please try again.';
-
-/** The ErrorCode of a failed mutation, for linkedSignInErrorMessage. */
-export const errorCodeOf = (error: unknown) =>
-  CombinedGraphQLErrors.is(error) ? error.errors[0]?.extensions?.code : undefined;
 
 /** The reason a provider redirect failed, sent back by the API as `?error=<ErrorCode>`. Dismissing it clears it. */
 export const LinkedSignInAlert = () => {
@@ -61,7 +43,7 @@ export const LinkedSignInAlert = () => {
         })
       }
     >
-      {linkedSignInErrorMessage(code)}
+      {errorMessage(code)}
     </Alert>
   );
 };
@@ -126,7 +108,7 @@ export const LinkedSignInButtons = () => {
       ))}
       {error && (
         <Text c="red" size="sm" role="alert">
-          {linkedSignInErrorMessage(errorCodeOf(error))}
+          {errorDisplay(error).banner}
         </Text>
       )}
     </Stack>

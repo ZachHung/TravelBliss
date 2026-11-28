@@ -2,7 +2,8 @@ import { CombinedGraphQLErrors } from '@apollo/client';
 import { ErrorCode } from '@generated/codegen/enums';
 import { render, screen, userEvent } from '@test-utils';
 import { TextInput } from '@mantine/core';
-import Form, { type FormError } from './Form';
+import { type FormError } from '@/errors/errorMessages';
+import Form from './Form';
 
 const initialValues = { first: '', second: '' };
 
@@ -52,5 +53,13 @@ describe('Form', () => {
     expect(await screen.findByText('First is taken')).toBeInTheDocument();
     expect(screen.getByLabelText('First')).toHaveAccessibleDescription('First is taken');
     expect(screen.getByLabelText('Second')).toHaveAccessibleDescription('Second is taken');
+  });
+
+  it('shows an error it has no field for under the fields, instead of dropping it', async () => {
+    renderFailingForm({ code: ErrorCode.SOMETHING_WENT_WRONG });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
   });
 });

@@ -14,10 +14,11 @@ import {
   TextInput,
   Title,
 } from '@mantine/core';
-import Form, { type FormError } from '@/components/Form/Form';
+import Form from '@/components/Form/Form';
 import { LinkedSignInAlert, LinkedSignInButtons } from '@/components/LinkedSignIn/LinkedSignIn';
 import TextGradient from '@/components/TextGradient/TextGradient';
 import { ROUTES } from '@/constants';
+import { type FormError } from '@/errors/errorMessages';
 import { useSession } from '@/session';
 
 import './SignIn.css';

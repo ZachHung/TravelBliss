@@ -1,17 +1,8 @@
-import React, { useCallback } from 'react';
-import { CombinedGraphQLErrors } from '@apollo/client';
-import { type ErrorCode } from '@generated/codegen/enums';
+import React, { useState } from 'react';
 import { isFunction } from 'es-toolkit';
-import { isEmpty } from 'es-toolkit/compat';
-import { Box, Button, Center, Stack, type MantineStyleProps } from '@mantine/core';
+import { Box, Button, Center, Stack, Text, type MantineStyleProps } from '@mantine/core';
 import { useForm, type UseFormInput, type UseFormReturnType } from '@mantine/form';
-
-export type FormError<V> = {
-  [key in ErrorCode]?: {
-    message: string;
-    fieldName: keyof V;
-  }[];
-};
+import { errorDisplay, type FormError } from '@/errors/errorMessages';
 
 type FormProps<V extends Record<string, any>> = UseFormInput<V> & {
   onSubmit: (values: V, event?: React.FormEvent<HTMLFormElement>) => Promise<void>;
@@ -35,41 +26,22 @@ const Form = <V extends Record<string, any>>({
   ...useFormInput
 }: FormProps<V>) => {
   const form = useForm<V>({ ...useFormInput, mode: 'uncontrolled' });
-
-  const handleFormError = useCallback(
-    (error: CombinedGraphQLErrors) => {
-      if (isEmpty(formErrors)) {
-        return;
-      }
-
-      const exceptions = error.errors.map((graphError) => ({
-        code: graphError.extensions?.code as ErrorCode,
-        where: graphError.extensions?.where as keyof V,
-      }));
-
-      for (const { code, where } of exceptions) {
-        // `where` names the one field at fault, so only its message applies
-        const errors = (formErrors[code] ?? []).filter(
-          ({ fieldName }) => !where || fieldName === where
-        );
-        for (const { fieldName, message } of errors) {
-          form.setFieldError(String(fieldName), message);
-        }
-      }
-    },
-    [formErrors]
-  );
+  // An error with no field of its own (an unexpected code, the network): shown under the fields
+  const [banner, setBanner] = useState<string>();
 
   const handleFormSubmit = async (
     values: V,
     event: React.FormEvent<HTMLFormElement> | undefined
   ) => {
+    setBanner(undefined);
     try {
       await onSubmit(values, event);
-    } catch (e) {
-      if (CombinedGraphQLErrors.is(e)) {
-        handleFormError(e);
+    } catch (error) {
+      const shown = errorDisplay(error, formErrors);
+      for (const { fieldName, message } of shown.fields) {
+        form.setFieldError(String(fieldName), message);
       }
+      setBanner(shown.banner);
     }
   };
 
@@ -78,6 +50,11 @@ const Form = <V extends Record<string, any>>({
       <form onSubmit={form.onSubmit(handleFormSubmit)}>
         <Stack w={w || 360} justify="center">
           {isFunction(children) ? children(form) : children}
+          {banner && (
+            <Text c="red" size="sm" role="alert">
+              {banner}
+            </Text>
+          )}
           <Center>
             <Button
               type="submit"

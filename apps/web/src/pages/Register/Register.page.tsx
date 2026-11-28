@@ -17,9 +17,10 @@ import {
 import { DatePickerInput } from '@mantine/dates';
 import { type UseFormReturnType } from '@mantine/form';
 import { useDisclosure } from '@mantine/hooks';
-import Form, { type FormError } from '@/components/Form/Form';
+import Form from '@/components/Form/Form';
 import TextGradient from '@/components/TextGradient/TextGradient';
 import { ROUTES } from '@/constants';
+import { type FormError } from '@/errors/errorMessages';
 import useRegister from '@/hooks/graphql/useRegister';
 import createValidationSchema from '@/validations';
 
