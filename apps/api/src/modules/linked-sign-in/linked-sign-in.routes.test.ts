@@ -56,13 +56,19 @@ describe('linked sign-in routes', () => {
     const { get, close } = await serve(vi.fn());
 
     expect((await get('/auth/dev/authorize?state=s')).status).toBe(200);
-    const { location } = await get('/auth/dev/authorize?state=s&providerUserId=d-1&email=a%40b.c');
-    const code = new URL(location!, 'https://x').searchParams.get('code')!;
-    expect(JSON.parse(Buffer.from(code, 'base64url').toString())).toEqual({
+    const profileFor = async (query: string) => {
+      const { location } = await get(`/auth/dev/authorize?state=s&providerUserId=d-1&${query}`);
+      const code = new URL(location!, 'https://x').searchParams.get('code')!;
+      return JSON.parse(Buffer.from(code, 'base64url').toString());
+    };
+    expect(await profileFor('email=a%40b.c&emailVerified=on')).toEqual({
       providerUserId: 'd-1',
       email: 'a@b.c',
+      emailVerified: true,
       fullName: 'a@b.c',
     });
+    // An unticked checkbox sends nothing
+    expect(await profileFor('email=a%40b.c')).toMatchObject({ emailVerified: false });
     close();
   });
 });

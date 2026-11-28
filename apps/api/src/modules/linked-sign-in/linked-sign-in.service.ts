@@ -236,14 +236,16 @@ export class LinkedSignInService {
     if (connectingUserId) {
       return this.link(provider, profile, connectingUserId);
     }
+    // Only a verified email is kept: an unverified one would let anyone claim an address they don't own (#126)
+    const email = profile.emailVerified ? profile.email : null;
     // Never link by email: registration does not verify emails, so whoever registered this address first (maybe
     // not its owner) would keep a password into the account the owner then signs in to (ADR 0005)
-    if (profile.email && (await this.users.findByEmail(profile.email))) {
+    if (email && (await this.users.findByEmail(email))) {
       throw new EmailTakenSignInToLinkException();
     }
     // One transaction: a failure between the two would leave a user with no way to sign in
     return this.links.manager.transaction(async (manager) => {
-      const user = await this.users.createWithoutPassword(profile, manager);
+      const user = await this.users.createWithoutPassword({ ...profile, email }, manager);
       await manager.insert(LinkedSignIn, {
         provider,
         providerUserId: profile.providerUserId,

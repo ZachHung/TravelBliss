@@ -19,7 +19,8 @@ export const facebook = (appId: string, appSecret: string): SignInProvider => {
       }
       // No email for accounts registered by phone, or when the user declines to share it
       const { id, name, email } = (await response.json()) as FacebookMe;
-      return { providerUserId: id, email: email ?? null, fullName: name };
+      // Facebook confirms most addresses but its API never says which, so none counts as verified (ADR 0005)
+      return { providerUserId: id, email: email ?? null, emailVerified: false, fullName: name };
     },
   };
 };

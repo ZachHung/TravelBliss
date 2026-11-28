@@ -25,6 +25,7 @@ export const dev = (): SignInProvider => ({
     return {
       providerUserId: profile.providerUserId,
       email: profile.email || null,
+      emailVerified: profile.emailVerified === true,
       fullName: profile.fullName,
     };
   },
@@ -34,13 +35,19 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => `&#${cha
 
 /** The dev provider's consent page: pick who to be, then go to the callback as a real provider would. */
 export const devAuthorizePage: RequestHandler = (req, res) => {
-  const { state, providerUserId, email, fullName } = req.query;
+  const { state, providerUserId, email, emailVerified, fullName } = req.query;
   if (typeof state !== 'string') {
     res.status(400).send('Missing state');
     return;
   }
   if (typeof providerUserId === 'string') {
-    const profile = { providerUserId, email, fullName: fullName || email || 'Dev user' };
+    const profile = {
+      providerUserId,
+      email,
+      // A checkbox: sent only when ticked
+      emailVerified: emailVerified === 'on',
+      fullName: fullName || email || 'Dev user',
+    };
     const code = Buffer.from(JSON.stringify(profile)).toString('base64url');
     res.redirect(`/auth/dev/callback?${new URLSearchParams({ state, code })}`);
     return;
@@ -54,6 +61,7 @@ export const devAuthorizePage: RequestHandler = (req, res) => {
   <label>Provider user id <input name="providerUserId" value="dev-user-1" required></label>
   <label>Full name <input name="fullName" value="Dev User"></label>
   <label>Email (empty: provider shares none) <input name="email" type="email"></label>
+  <label><input name="emailVerified" type="checkbox" checked> Email verified by the provider</label>
   <button>Continue</button>
 </form>`);
 };

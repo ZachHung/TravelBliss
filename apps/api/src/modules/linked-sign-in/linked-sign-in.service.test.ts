@@ -15,7 +15,13 @@ const fakeProvider = {
   fetchProfile: async (code: string) => JSON.parse(code) as ProviderProfile,
 };
 const code = (profile: Partial<ProviderProfile> = {}) =>
-  JSON.stringify({ providerUserId: 'g-1', email: 'an@example.com', fullName: 'An', ...profile });
+  JSON.stringify({
+    providerUserId: 'g-1',
+    email: 'an@example.com',
+    emailVerified: true,
+    fullName: 'An',
+    ...profile,
+  });
 
 const setup = () => {
   const users: Partial<User>[] = [{ id: 'u-pass', email: 'taken@example.com', password: 'hash' }];
@@ -145,6 +151,19 @@ describe('LinkedSignInService', () => {
     expect(sessions.start).not.toHaveBeenCalled();
   });
 
+  it('keeps only a verified email: an unverified one is not stored, so it cannot clash or squat an address', async () => {
+    const { service, users, sessions } = setup();
+
+    const { result } = await signIn(
+      service,
+      code({ email: 'taken@example.com', emailVerified: false })
+    );
+
+    expect(result).toEqual({ connecting: false });
+    expect(users).toMatchObject([{ email: 'taken@example.com' }, { id: 'u1', email: null }]);
+    expect(sessions.start).toHaveBeenCalledWith('u1', { remember: true }, expect.anything());
+  });
+
   it('connects to the signed-in user without starting a session, but not a provider account linked elsewhere', async () => {
     const { service, links, sessions } = setup();
 
@@ -268,6 +287,10 @@ describe('dev provider', () => {
     const profile = { providerUserId: 'd-1', email: '', fullName: 'Dev' };
     const devCode = Buffer.from(JSON.stringify(profile)).toString('base64url');
 
-    expect(await dev().fetchProfile(devCode, '')).toEqual({ ...profile, email: null });
+    expect(await dev().fetchProfile(devCode, '')).toEqual({
+      ...profile,
+      email: null,
+      emailVerified: false,
+    });
   });
 });
