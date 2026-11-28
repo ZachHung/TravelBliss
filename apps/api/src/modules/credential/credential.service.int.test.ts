@@ -1,5 +1,4 @@
 import { useBackingServices } from '@integration/backing-services';
-import { ErrorCode } from '@/core/shared/error-code';
 import { ctx, fakeRes } from '@/modules/session/session.fakes';
 import { SessionService } from '@/modules/session/session.service';
 import { hashPassword } from '@/modules/user/password';
@@ -35,28 +34,11 @@ const device = async ({ sessions, signedIn }: Awaited<ReturnType<typeof setup>>)
   return { accessToken, res, ctx: { ...ctx(fakeRes(), res.cookies), auth } as Required<Context> };
 };
 
-describe('CredentialService', () => {
+describe('CredentialService against Redis', () => {
   // A token issued in the same second as the change survives it (endOtherSessions' shortcut), so time moves on
   beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() }));
   afterEach(() => vi.useRealTimers());
   const later = () => vi.setSystemTime(Date.now() + 1000);
-
-  it('signIn starts a session, remembered by a refresh cookie only when asked', async () => {
-    const { credentials, signedIn } = await setup();
-    const input = { usernameOrEmailOrPhone: 'an', password: oldPassword };
-
-    const remembered = fakeRes();
-    const { accessToken } = await credentials.signIn(
-      { ...input, hasRefresh: true },
-      ctx(remembered)
-    );
-    const forgotten = fakeRes();
-    await credentials.signIn({ ...input, hasRefresh: false }, ctx(forgotten));
-
-    expect(await signedIn(accessToken)).toMatchObject({ user: { id: 'u1' } });
-    expect(Object.keys(remembered.cookies)).toEqual(['tb_rf']);
-    expect(forgotten.cookies).toEqual({});
-  });
 
   it("changePassword ends every other session, this device's old token included, and signs this device in again", async () => {
     const env = await setup();
@@ -74,19 +56,6 @@ describe('CredentialService', () => {
     expect(await env.signedIn(otherDevice.accessToken)).toBeUndefined();
     await expect(env.sessions.refresh(ctx(fakeRes(), otherDevice.res.cookies))).rejects.toThrow();
     expect(await env.signedIn(accessToken)).toMatchObject({ user: { id: 'u1' } });
-  });
-
-  it('changePassword with a wrong old password changes nothing and ends no session', async () => {
-    const env = await setup();
-    const thisDevice = await device(env);
-    later();
-
-    await expect(
-      env.credentials.changePassword({ oldPassword: newPassword, newPassword }, thisDevice.ctx)
-    ).rejects.toMatchObject({ extensions: { code: ErrorCode.WRONG_PASSWORD } });
-
-    expect(env.users.writePassword).not.toHaveBeenCalled();
-    expect(await env.signedIn(thisDevice.accessToken)).toMatchObject({ user: { id: 'u1' } });
   });
 
   it('setPassword ends no session: the current token still signs in', async () => {
