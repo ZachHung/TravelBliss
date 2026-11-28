@@ -16,12 +16,19 @@ const run = (args: string) => execSync(`${compose} ${args}`, { cwd: repoRoot, st
  * as `pnpm e2e` does (NODE_ENV=e2e reads the same .env.e2e). The returned teardown removes the stack, data too.
  */
 export default function setup() {
-  run('up -d --wait db cache');
-  // eslint-disable-next-line sonarjs/no-os-command-from-path -- pnpm from PATH, as every package script runs it
-  execSync('pnpm migration:up', {
-    cwd: resolve(__dirname, '..'),
-    env: { ...process.env, NODE_ENV: 'e2e' },
-    stdio: 'inherit',
-  });
-  return () => run('down -v --remove-orphans');
+  const down = () => run('down -v --remove-orphans');
+  try {
+    run('up -d --wait db cache');
+    // eslint-disable-next-line sonarjs/no-os-command-from-path -- pnpm from PATH, as every package script runs it
+    execSync('pnpm migration:up', {
+      cwd: resolve(__dirname, '..'),
+      env: { ...process.env, NODE_ENV: 'e2e' },
+      stdio: 'inherit',
+    });
+  } catch (error) {
+    // Vitest only runs a teardown setup returned: remove a half-started stack here, or it keeps e2e's ports
+    down();
+    throw error;
+  }
+  return down;
 }
