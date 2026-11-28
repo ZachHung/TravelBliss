@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { useBackingServices } from '@integration/backing-services';
+import { barrier } from '@integration/barrier';
 import { EntityManager } from 'typeorm';
 import { ErrorCode } from '@/core/shared/error-code';
 import { User } from '@/modules/user/user.entity';
@@ -182,15 +183,10 @@ describe('LinkedSignInService against Postgres and Redis', () => {
     // Both look for the link before either inserts, so both insert: Postgres' unique constraint refuses one (23505),
     // whose retry finds the link. Without the barrier the first usually inserts before the second looks
     const lookup = links.findOneBy.bind(links);
-    let arrived = 0;
-    let release!: () => void;
-    const bothLooked = new Promise<void>((resolve) => (release = resolve));
+    const bothLooked = barrier();
     vi.spyOn(links, 'findOneBy').mockImplementation(async (where) => {
       const found = await lookup(where);
-      if (++arrived === 2) {
-        release();
-      }
-      await bothLooked;
+      await bothLooked();
       return found;
     });
 
@@ -218,6 +214,19 @@ describe('LinkedSignInService against Postgres and Redis', () => {
     const userId = await linkedUser();
     await signIn(service, code({ email: null, providerUserId: 'g-2' }), userId);
     const [a, b] = await links.findBy({ userId });
+    // Each disconnect waits, after counting the user's links, for the other to count too. Under the row lock the
+    // second is still waiting for the lock, so the barrier times out and the first finishes alone; without the
+    // lock both count two links, and both delete
+    const count = EntityManager.prototype.find;
+    const bothCounted = barrier();
+    vi.spyOn(EntityManager.prototype, 'find').mockImplementation(async function (
+      this: EntityManager,
+      ...args: Parameters<typeof count>
+    ) {
+      const found = await count.apply(this, args);
+      await bothCounted();
+      return found;
+    } as typeof count);
 
     const results = await Promise.allSettled([
       service.disconnect(a.id, userId),

@@ -1,10 +1,13 @@
 import { useBackingServices } from '@integration/backing-services';
+import { barrier } from '@integration/barrier';
+import { UpdateQueryBuilder } from 'typeorm';
 import { ErrorCode } from '@/core/shared/error-code';
 import { passwordMatches } from './password';
 import { User } from './user.entity';
 import { UserService } from './user.service';
 
 const backing = useBackingServices();
+afterEach(() => vi.restoreAllMocks());
 
 // Built at runtime: secret scanners flag password-like literals, even in tests
 const first = 'f'.repeat(9);
@@ -23,6 +26,15 @@ const setup = async () => {
 describe('UserService against Postgres', () => {
   it('setPassword: of two concurrent calls only one sets it, as one conditional UPDATE', async () => {
     const { users, service, linkedOnly } = await setup();
+    // Both reach their UPDATE before either runs it, so any read-then-write version would let both through
+    const update = UpdateQueryBuilder.prototype.execute;
+    const bothReady = barrier();
+    vi.spyOn(UpdateQueryBuilder.prototype, 'execute').mockImplementation(async function (
+      this: UpdateQueryBuilder<User>
+    ) {
+      await bothReady();
+      return update.call(this);
+    });
 
     const results = await Promise.allSettled([
       service.setPassword(first, linkedOnly.id),
