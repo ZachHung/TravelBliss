@@ -1,6 +1,6 @@
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { ErrorCode } from '@generated/codegen/enums';
-import { render, screen, userEvent } from '@test-utils';
+import { render, requestError, screen, userEvent } from '@test-utils';
 import { TextInput } from '@mantine/core';
 import { type FormError } from '@/errors/errorMessages';
 import Form from './Form';
@@ -57,6 +57,15 @@ describe('Form', () => {
 
   it('shows an error it has no field for under the fields, instead of dropping it', async () => {
     renderFailingForm({ code: ErrorCode.SOMETHING_WENT_WRONG });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+  });
+
+  it('shows a request that failed on the way (the API unreachable) as the generic banner', async () => {
+    const failure = await requestError('network');
+    renderForm(() => Promise.reject(failure));
 
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
 

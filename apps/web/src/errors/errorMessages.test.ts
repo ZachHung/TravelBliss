@@ -1,5 +1,6 @@
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { ErrorCode } from '@generated/codegen/enums';
+import { requestError } from '@test-utils';
 import { errorDisplay, errorMessage, isRequestError, type FormError } from './errorMessages';
 
 const formErrors: FormError<{ first: string; second: string }> = {
@@ -40,9 +41,9 @@ describe('errorDisplay', () => {
     expect(shown.banner).toBe(errorMessage(ErrorCode.LINKED_SIGN_IN_TAKEN));
   });
 
-  it('gives a network error, an unknown code, or a `where` with no message for it a generic banner', () => {
+  it('gives a network error, an unknown code, or a `where` with no message for it a generic banner', async () => {
     const generic = 'Something went wrong. Please try again.';
-    expect(errorDisplay(new Error('offline')).banner).toBe(generic);
+    expect(errorDisplay(await requestError('network')).banner).toBe(generic);
     expect(errorDisplay(failed({ code: 'MADE_UP' }), formErrors).banner).toBe(generic);
     expect(
       errorDisplay(failed({ code: ErrorCode.USER_EXISTED, where: 'phone' }), formErrors)
@@ -51,8 +52,11 @@ describe('errorDisplay', () => {
 });
 
 describe('isRequestError', () => {
-  it("is the API's errors, not a bug thrown by the caller's own code", () => {
+  it("is the API's errors or a request that failed on the way, not a bug in the caller's own code", async () => {
     expect(isRequestError(failed({ code: ErrorCode.USER_EXISTED }))).toBe(true);
+    // What Apollo rejects with, unwrapped: the fetch's own TypeError, and a ServerError for a 500
+    expect(isRequestError(await requestError('network'))).toBe(true);
+    expect(isRequestError(await requestError('server'))).toBe(true);
     expect(isRequestError(new TypeError("Cannot read properties of undefined (reading 'y')"))).toBe(
       false
     );
