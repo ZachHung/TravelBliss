@@ -4,6 +4,8 @@ import { type Context } from '@/types';
 import { type LinkedSignIn } from './linked-sign-in.entity';
 import { LinkedSignInService } from './linked-sign-in.service';
 import { dev } from './providers/dev';
+import { facebookProfile } from './providers/facebook';
+import { googleProfile } from './providers/google';
 import { SignInProviderName, type ProviderProfile } from './providers/sign-in-provider';
 
 const { GOOGLE } = SignInProviderName;
@@ -279,6 +281,31 @@ describe('LinkedSignInService', () => {
     // Has a password, so the linked sign-in can go
     await service.disconnect('l1', 'u-pass');
     expect(links).toMatchObject([{ id: 'l0' }]);
+  });
+});
+
+describe('provider profiles', () => {
+  it("Google: verified only when the id token's email_verified is exactly true", () => {
+    const claims = { sub: 'g-1', email: 'an@example.com', name: 'An' };
+
+    expect(googleProfile({ ...claims, email_verified: true })).toEqual({
+      providerUserId: 'g-1',
+      email: 'an@example.com',
+      emailVerified: true,
+      fullName: 'An',
+    });
+    for (const emailVerified of [false, undefined, 'true']) {
+      expect(googleProfile({ ...claims, email_verified: emailVerified }).emailVerified).toBe(false);
+    }
+  });
+
+  it('Facebook: never verified, since its API does not say', () => {
+    expect(facebookProfile({ id: 'f-1', name: 'An', email: 'an@example.com' })).toEqual({
+      providerUserId: 'f-1',
+      email: 'an@example.com',
+      emailVerified: false,
+      fullName: 'An',
+    });
   });
 });
 
