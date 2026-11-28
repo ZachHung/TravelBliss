@@ -26,8 +26,13 @@ export default function setup() {
       stdio: 'inherit',
     });
   } catch (error) {
-    // Vitest only runs a teardown setup returned: remove a half-started stack here, or it keeps e2e's ports
-    down();
+    // Vitest only runs a teardown setup returned: remove a half-started stack here, or it keeps e2e's ports. If that
+    // fails too (Docker gone), say so, but surface the original failure: it's the one to fix
+    try {
+      down();
+    } catch (cleanup) {
+      console.error('Removing the integration stack failed as well; remove it by hand:', cleanup);
+    }
     throw error;
   }
   return down;
