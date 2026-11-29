@@ -1,12 +1,16 @@
+import { ApolloLink } from '@apollo/client';
 import { render, screen, userEvent, waitFor } from '@test-utils';
 import { GraphQLError } from 'graphql';
 import { Route, Routes, useLocation } from 'react-router';
+import { Observable } from 'rxjs';
 import { LOGIN } from '@/graphql/mutations/login';
 import { LOGOUT } from '@/graphql/mutations/logout';
 import { GET_ME } from '@/graphql/queries/me';
 import ProtectedRoute from '@/routes/ProtectedRoute';
 import PublicRoute from '@/routes/PublicRoute';
+import { createSessionLink } from './link';
 import SessionProvider from './SessionProvider';
+import { signedOut } from './token';
 import useSession from './useSession';
 
 const me = {
@@ -158,5 +162,78 @@ describe('SessionProvider', () => {
     expect(await screen.findByText('Secret page')).toBeInTheDocument();
     expect(signInRendered).not.toHaveBeenCalled();
     expect(guestHeaderRendered).not.toHaveBeenCalled();
+  });
+
+  describe('with the real session link', () => {
+    // A fake API: `Login` hands out a token, and `GetMe` answers only a request that carries it
+    const api = new ApolloLink(
+      (operation) =>
+        new Observable((o) => {
+          const signedInRequest = operation.getContext().headers?.authorization === 'Bearer token';
+          const answers: Record<string, ApolloLink.Result> = {
+            Login: { data: { login: { __typename: 'AuthPayload', accessToken: 'token' } } },
+            LogOut: { data: { logout: true } },
+            GetMe: signedInRequest
+              ? { data: { me } }
+              : { errors: [{ message: 'nope', extensions: { code: 'UNAUTHENTICATED' } }] },
+          };
+          o.next(answers[operation.operationName!]!);
+          o.complete();
+        })
+    );
+    // The refresh cookie, as the API answers refreshToken: refused, or exchanged for the token
+    const cookie = (accessToken: string | null) =>
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          Response.json(
+            accessToken
+              ? { data: { refreshToken: { accessToken } } }
+              : { errors: [{ message: 'no cookie' }] }
+          )
+        )
+      );
+    const renderSession = () =>
+      render(
+        <Routes>
+          <Route
+            path="*"
+            element={
+              <SessionProvider>
+                <Consumer />
+              </SessionProvider>
+            }
+          />
+        </Routes>,
+        { route: '/sign-in', link: createSessionLink('/gql').concat(api) }
+      );
+    beforeEach(() => signedOut());
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('signs in with the token login returns, and signs out to a guest the cookie no longer refreshes', async () => {
+      cookie(null);
+      const { unmount } = renderSession();
+      await screen.findByText('Guest');
+
+      await userEvent.click(screen.getByRole('button', { name: 'login' }));
+      // GetMe answered only because the link sent the token login returned
+      expect(await screen.findByText('Hello An')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'logout' }));
+      expect(await screen.findByText('Guest')).toBeInTheDocument();
+      // A reload in the same tab: a token left behind would sign it straight back in
+      unmount();
+      renderSession();
+      expect(await screen.findByText('Guest')).toBeInTheDocument();
+    });
+
+    it('restores the session on reload: no token yet, so the cookie is exchanged for one', async () => {
+      cookie('token');
+
+      renderSession();
+
+      expect(await screen.findByText('Hello An')).toBeInTheDocument();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
   });
 });

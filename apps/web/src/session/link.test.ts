@@ -6,7 +6,8 @@ import {
   InMemoryCache,
 } from '@apollo/client';
 import { Observable } from 'rxjs';
-import { createSessionLink, setAccessToken } from './link';
+import { createSessionLink } from './link';
+import { accessToken, signedIn, signedOut } from './token';
 
 const query = gql`
   query Q {
@@ -46,11 +47,11 @@ const setup = (refreshResponse: Response) => {
 };
 
 describe('createSessionLink', () => {
-  beforeEach(() => setAccessToken(null));
+  beforeEach(() => signedOut());
   afterEach(() => vi.unstubAllGlobals());
 
   it('sends the stored token without refreshing', async () => {
-    setAccessToken('good');
+    signedIn('good');
     const { fetchMock, seen, run } = setup(new Response('{}'));
 
     await run();
@@ -80,6 +81,23 @@ describe('createSessionLink', () => {
 
     expect(seen).toHaveLength(1);
     expect(CombinedGraphQLErrors.is(result)).toBe(true);
+  });
+
+  it('fails with the outage, not as a sign-out, when the refresh itself fails, and keeps the token', async () => {
+    signedIn('expired');
+    const { fetchMock, run } = setup(
+      new Response(JSON.stringify({ data: { refreshToken: { accessToken: 'good' } } }))
+    );
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response('<html>502 Bad Gateway</html>', { status: 502 }));
+
+    for (const outage of [await run(), await run()]) {
+      expect(CombinedGraphQLErrors.is(outage)).toBe(false);
+      expect(accessToken()).toBe('expired');
+    }
+    // Nothing left pending: the next request refreshes again, and this time it works
+    expect(await run()).toMatchObject({ data: { me: { id: '1' } } });
   });
 
   it('lets one tab refresh at a time, so two tabs never spend the same refresh cookie', async () => {
@@ -115,18 +133,20 @@ describe('createSessionLink', () => {
           o.complete();
         })
     );
-    // Two tabs: each has its own session link, so its own per-tab `pending`
-    const tab = () =>
-      new ApolloClient({
-        cache: new InMemoryCache(),
-        link: createSessionLink('/gql').concat(server),
-      });
+    // Two tabs: each loads its own copy of the session modules, so its own token and `pending`, as a real tab does
+    const tab = async () => {
+      vi.resetModules();
+      const { createSessionLink: tabLink } = await import('./link');
+      return new ApolloClient({ cache: new InMemoryCache(), link: tabLink('/gql').concat(server) });
+    };
+    const tabs = [await tab(), await tab()];
 
     const results = await Promise.all(
-      [tab(), tab()].map((client) => client.query({ query, fetchPolicy: 'no-cache' }))
+      tabs.map((client) => client.query({ query, fetchPolicy: 'no-cache' }))
     );
 
     expect(maxInFlight).toBe(1);
+    expect(locks.request).toHaveBeenCalledTimes(2);
     expect(locks.request).toHaveBeenCalledWith('travelbliss-session-refresh', expect.any(Function));
     expect(results.map((r) => r.data)).toEqual([{ me: { id: '1' } }, { me: { id: '1' } }]);
   });

@@ -6,7 +6,7 @@ import FullscreenLoader from '@/components/FullscreenLoader/FullscreenLoader';
 import { LOGIN } from '@/graphql/mutations/login';
 import { LOGOUT } from '@/graphql/mutations/logout';
 import { GET_ME } from '@/graphql/queries/me';
-import { setAccessToken } from './link';
+import { signedIn, signedOut } from './token';
 
 export type Session = {
   /** The signed-in user, or undefined for a guest. */
@@ -21,8 +21,8 @@ export type Session = {
 export const SessionContext = createContext<Session | null>(null);
 
 /**
- * Owns who is signed in: loads the user (exchanging the refresh cookie on reload, see link.ts), signs in and out,
- * and holds the access token. Renders a loader until the first check settles, so nothing below it ever shows the
+ * Owns who is signed in: loads the user (exchanging the refresh cookie on reload, see token.ts), signs in and out,
+ * and tells token.ts so. Renders a loader until the first check settles, so nothing below it ever shows the
  * guest UI to a signed-in user.
  */
 const SessionProvider = ({ children }: { children: ReactNode }) => {
@@ -41,14 +41,14 @@ const SessionProvider = ({ children }: { children: ReactNode }) => {
       isSigningIn: isLoggingIn || isRefetching,
       signIn: async (input) => {
         const { data } = await login({ variables: { input } });
-        setAccessToken(data?.login.accessToken ?? null);
+        signedIn(data?.login.accessToken ?? null);
         // Unhide only once the new user is loaded, so the previous user's data never flashes
         await me.refetch();
         setIsSignedOut(false);
       },
       signOut: async () => {
         await logout();
-        setAccessToken(null);
+        signedOut();
         setIsSignedOut(true);
       },
     }),
