@@ -15,6 +15,7 @@ import TOKEN from '@/core/container/types.container';
 import { InjectRepository } from '@/core/module';
 import { ErrorCode } from '@/core/shared/error-code';
 import { BaseException } from '@/core/shared/exception';
+import { uniqueViolation } from '@/core/shared/unique-violation';
 import { SessionService } from '@/modules/session/session.service';
 import { User } from '@/modules/user/user.entity';
 import { UserNotFoundException } from '@/modules/user/user.exception';
@@ -46,10 +47,6 @@ type Flow = { provider: SignInProviderName; codeVerifier: string; userId?: strin
 
 /** How a callback ended, for the route to pick where the browser goes. */
 export type FinishResult = { connecting: boolean; error?: ErrorCode };
-
-// Postgres 23505, e.g. on linked_sign_in (provider, providerUserId)
-const isUniqueViolation = (error: unknown) =>
-  (error as { driverError?: { code?: string } } | null)?.driverError?.code === '23505';
 
 const isProviderFailure = (error: unknown) =>
   error instanceof OAuth2RequestError ||
@@ -210,7 +207,8 @@ export class LinkedSignInService {
     try {
       return await this.userFor(provider, profile, connectingUserId);
     } catch (error) {
-      if (!isUniqueViolation(error)) {
+      // e.g. on linked_sign_in (provider, providerUserId)
+      if (!uniqueViolation(error)) {
         throw error;
       }
       return this.userFor(provider, profile, connectingUserId);

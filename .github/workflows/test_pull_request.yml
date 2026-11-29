@@ -86,6 +86,39 @@ jobs:
           timeout 60 sh -c 'until docker logs api 2>&1 | grep -q "Server running"; do sleep 1; done' || { docker logs api; exit 1; }
           curl -sf localhost:8000/health | jq -e '.status == "pass"' >/dev/null || { curl -s localhost:8000/health; docker logs api; exit 1; }
 
+  # The API's tests against real Postgres and Redis (#209), which they start and remove themselves (integration/stack.ts);
+  # runs the unit project too, so the coverage thresholds see every test
+  api_integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+          cache-dependency-path: 'pnpm-lock.yaml'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Run the API tests against Postgres and Redis
+        run: pnpm --filter @travelbliss/api test:integration
+      # Written even when a threshold fails, so the report shows what fell short
+      - name: Coverage totals in the job summary
+        if: ${{ !cancelled() && hashFiles('apps/api/generated/test/coverage/coverage-summary.json') != '' }}
+        run: |
+          jq -r '.total | "### API coverage (unit + integration)\n\n| | Covered |\n|---|---|\n" +
+            ([["Statements", .statements], ["Branches", .branches], ["Functions", .functions], ["Lines", .lines]]
+              | map("| \(.[0]) | \(.[1].pct)% (\(.[1].covered)/\(.[1].total)) |") | join("\n"))' \
+            apps/api/generated/test/coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the coverage report
+        if: ${{ !cancelled() && hashFiles('apps/api/generated/test/coverage/coverage-summary.json') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: api-coverage
+          path: apps/api/generated/test/coverage
+          retention-days: 7
+
   # Drives a real browser through register / sign in / reload / sign out against the throwaway e2e stack
   e2e:
     runs-on: ubuntu-latest

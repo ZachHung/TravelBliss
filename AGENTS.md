@@ -9,6 +9,9 @@ Monorepo for TravelBliss, a passenger rail booking service. pnpm workspace + Tur
 
 - Package manager: pnpm 12. Run tasks from the root through turbo: `pnpm test` is the full gate (peers check, typecheck, lint, vitest, build, prettier). `pnpm typecheck` for a quick check. `pnpm run` installs first whenever the lockfile changed, after a pull included; `pnpm clean` removes every `node_modules`.
 - One app only: `pnpm turbo run <task> --filter @travelbliss/<app>`. `pnpm --filter @travelbliss/<app> test:ui` opens the vitest UI.
+- API integration tests (`*.int.test.ts`, which test to write: [CODING_STANDARDS.md](CODING_STANDARDS.md)):
+  `pnpm --filter @travelbliss/api test:integration` starts and removes their own Postgres and Redis, and is where the
+  coverage thresholds apply. Not part of `pnpm test`; it can't run while `pnpm e2e` does (same host ports).
 - Run locally against docker Postgres/Redis: `pnpm dev:local` (uses root `.env.local`). Stop every dev server you started with `pnpm dev:stop`.
 - Changing API resolvers or types regenerates `apps/api/schema.graphql`; commit it with the web changes it needs.
 

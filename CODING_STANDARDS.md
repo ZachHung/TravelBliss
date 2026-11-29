@@ -29,3 +29,19 @@ Compute a value from its source during render. Copying query data or props into 
 one render behind, and anything that branches on it (route guards, the header) acts on the stale value in that gap: it
 caused the sign-in flash on reload. When a derived value needs an override, keep the override as its own small state
 (`isSignedOut`) and derive from both.
+
+## Pick the test by what makes the code right
+
+- **Its own logic** (a rule, a branch, a mapping): a unit test, `*.test.ts`. Stub collaborators with `vi.fn()` and
+  test through the module's interface.
+- **What Postgres or Redis does** (a unique constraint, a row lock, a transaction, a conditional UPDATE, a key's
+  expiry, GETDEL): an integration test, `*.int.test.ts`, on `useBackingServices()`. If a fake would have to copy the
+  database's behaviour to pass, the test belongs here: the hand-written "Postgres in miniature" and fake Redis passed
+  while testing only what we assumed (#209).
+- **The stack together in a browser** (sign-in, reload, redirects, cookies): e2e, `apps/web/e2e/*.e2e.ts`.
+
+A test earns trust by failing: break the code it guards and watch it go red. The first real-database race test passed
+with the retry it guarded deleted, because Postgres ran the two calls one after the other. A race test holds both
+calls at the critical point until both arrive. Integration tests fake only `Date`, from now
+(`vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })`): faked timers stall ioredis, and a past date makes Redis
+expire the keys at once.
