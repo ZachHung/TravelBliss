@@ -51,7 +51,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "catalog:",
-    "@vitest/ui": "^5.1.1",
+    "@vitest/ui": "catalog:",
     "jsdom": "^31.0.1",
     "postcss": "^8.5.33",
     "postcss-preset-mantine": "1.18.0",
