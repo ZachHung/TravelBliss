@@ -1,6 +1,6 @@
 import { ErrorCode } from '@/core/shared/error-code';
+import { memoryCookie } from '@/modules/session/session.fakes';
 import { hashPassword } from '@/modules/user/password';
-import { type Context } from '@/types';
 import { CredentialService } from './credential.service';
 
 // Built at runtime: secret scanners flag password-like literals, even in tests
@@ -26,26 +26,26 @@ const setup = async () => {
     end: vi.fn(),
   };
   const credentials = new CredentialService(users as never, sessions as never);
-  const ctx = { auth: { user: { id: 'u1' } } } as Required<Context>;
-  return { users, sessions, credentials, calls, ctx };
+  const cookie = memoryCookie();
+  return { users, sessions, credentials, calls, cookie };
 };
 
 describe('CredentialService', () => {
   it('signIn remembers the session only when asked', async () => {
-    const { credentials, sessions, ctx } = await setup();
+    const { credentials, sessions, cookie } = await setup();
     const input = { usernameOrEmailOrPhone: 'an', password: oldPassword };
 
-    await credentials.signIn({ ...input, hasRefresh: true }, ctx);
-    await credentials.signIn({ ...input, hasRefresh: false }, ctx);
+    await credentials.signIn({ ...input, hasRefresh: true }, cookie);
+    await credentials.signIn({ ...input, hasRefresh: false }, cookie);
 
-    expect(sessions.start).toHaveBeenNthCalledWith(1, 'u1', { remember: true }, ctx);
-    expect(sessions.start).toHaveBeenNthCalledWith(2, 'u1', { remember: false }, ctx);
+    expect(sessions.start).toHaveBeenNthCalledWith(1, 'u1', { remember: true }, cookie);
+    expect(sessions.start).toHaveBeenNthCalledWith(2, 'u1', { remember: false }, cookie);
   });
 
   it('changePassword writes the new password, then ends the other sessions, and returns the fresh tokens', async () => {
-    const { credentials, calls, users, ctx } = await setup();
+    const { credentials, calls, users, cookie } = await setup();
 
-    expect(await credentials.changePassword({ oldPassword, newPassword }, ctx)).toEqual({
+    expect(await credentials.changePassword({ oldPassword, newPassword }, 'u1', cookie)).toEqual({
       accessToken: 'fresh',
     });
 
@@ -54,10 +54,10 @@ describe('CredentialService', () => {
   });
 
   it('changePassword with a wrong old password writes nothing and ends no session', async () => {
-    const { credentials, users, sessions, ctx } = await setup();
+    const { credentials, users, sessions, cookie } = await setup();
 
     await expect(
-      credentials.changePassword({ oldPassword: newPassword, newPassword }, ctx)
+      credentials.changePassword({ oldPassword: newPassword, newPassword }, 'u1', cookie)
     ).rejects.toMatchObject({ extensions: { code: ErrorCode.WRONG_PASSWORD } });
 
     expect(users.writePassword).not.toHaveBeenCalled();

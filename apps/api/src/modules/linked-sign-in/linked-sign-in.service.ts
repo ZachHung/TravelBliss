@@ -16,6 +16,7 @@ import { InjectRepository } from '@/core/module';
 import { ErrorCode } from '@/core/shared/error-code';
 import { BaseException } from '@/core/shared/exception';
 import { uniqueViolation } from '@/core/shared/unique-violation';
+import { httpRefreshCookie } from '@/modules/session/refresh-cookie';
 import { SessionService } from '@/modules/session/session.service';
 import { User } from '@/modules/user/user.entity';
 import { UserNotFoundException } from '@/modules/user/user.exception';
@@ -130,7 +131,7 @@ export class LinkedSignInService {
       const profile = await this.providers.get(name)!.fetchProfile(code, flow.codeVerifier);
       const userId = await this.resolveUser(name, profile, flow.userId);
       if (!flow.userId) {
-        await this.sessions.start(userId, { remember: true }, ctx);
+        await this.sessions.start(userId, { remember: true }, httpRefreshCookie(ctx));
       }
       return { connecting: !!flow.userId };
     } catch (error) {
