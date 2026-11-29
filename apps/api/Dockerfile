@@ -12,7 +12,8 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm fetch
 COPY . .
-RUN pnpm install --offline --frozen-lockfile
+# fetch checked this lockfile against the supply-chain policies; offline, that check finds no registry metadata
+RUN pnpm install --offline --frozen-lockfile --trust-lockfile
 RUN pnpm --filter @travelbliss/api build
 # Copies the API's "files" plus its production node_modules, without the rest of the workspace
 RUN pnpm deploy --filter @travelbliss/api --prod --legacy /app

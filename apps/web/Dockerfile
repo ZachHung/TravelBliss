@@ -10,7 +10,8 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm fetch
 COPY . .
-RUN pnpm install --offline --frozen-lockfile --filter @travelbliss/web...
+# fetch checked this lockfile against the supply-chain policies; offline, that check finds no registry metadata
+RUN pnpm install --offline --frozen-lockfile --trust-lockfile --filter @travelbliss/web...
 # Codegen reads the committed apps/api/schema.graphql, so the API need not be built here.
 # Same origin as the API (ADR 0006): Caddy below proxies /graphql to it.
 RUN pnpm --filter @travelbliss/web codegen && VITE_GRAPHQL_URI=/graphql pnpm --filter @travelbliss/web build
