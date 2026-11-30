@@ -11,9 +11,14 @@ WORKDIR /repo
 # for CI's cache to keep it, and the offline install below reads it from there.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm fetch
-COPY . .
+# Manifests before sources, so the install stays cached until a dependency changes. Both apps' manifests: frozen
+# install checks every importer the lockfile lists.
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
 # fetch checked this lockfile against the supply-chain policies; offline, that check finds no registry metadata
-RUN pnpm install --offline --frozen-lockfile --trust-lockfile
+RUN pnpm install --offline --frozen-lockfile --trust-lockfile --filter @travelbliss/api...
+# Only the API's own sources, so a change elsewhere in the repo doesn't rebuild it
+COPY apps/api apps/api
 RUN pnpm --filter @travelbliss/api build
 # Copies the API's "files" plus its production node_modules, without the rest of the workspace
 RUN pnpm deploy --filter @travelbliss/api --prod --legacy /app
