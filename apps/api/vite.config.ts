@@ -71,7 +71,7 @@ export default defineConfig({
   ],
   build: {
     ssr: true,
-    target: 'node22',
+    target: 'node24',
     sourcemap: 'inline',
     rollupOptions: {
       input: entries,
