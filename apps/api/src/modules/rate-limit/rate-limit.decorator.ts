@@ -9,6 +9,9 @@ import { type Context } from '@/types';
 import { Inject, Injectable } from '@/types/inversify';
 import { RateLimiter, type Limit } from './rate-limiter';
 
+/** A limit the decorator can count: it knows only the request, so only the client's IP. */
+type LimitByIp = Limit & { by: readonly 'ip'[] };
+
 const EXTENSION = 'rateLimits';
 
 /**
@@ -21,20 +24,17 @@ export class RateLimitMiddleware implements MiddlewareInterface<Context> {
 
   public async use(data: ResolverData<Context>, next: NextFn): Promise<unknown> {
     const { parentType, fieldName } = data.info;
-    const limits = parentType.getFields()[fieldName].extensions[EXTENSION] as Limit[];
+    const limits = parentType.getFields()[fieldName].extensions[EXTENSION] as LimitByIp[];
     for (const limit of limits) {
-      const key = limit.key(data);
-      if (key !== null) {
-        await this.limiter.hit(limit, key);
-      }
+      await this.limiter.hit(limit, { ip: data.context.req.ip });
     }
     return next();
   }
 }
 
-/** Limits a query or mutation: `@RateLimit(LIMITS.signInPerIp, LIMITS.signInPerAccount)`. */
+/** Limits a query or mutation by the client's IP: `@RateLimit(LIMITS.registerPerIp)`. */
 export const RateLimit =
-  (...limits: Limit[]): MethodDecorator =>
+  (...limits: LimitByIp[]): MethodDecorator =>
   (target, propertyKey, descriptor) => {
     Extensions({ [EXTENSION]: limits })(target, propertyKey, descriptor);
     UseMiddleware(RateLimitMiddleware)(target, propertyKey, descriptor);

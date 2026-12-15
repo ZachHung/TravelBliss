@@ -54,10 +54,9 @@ export class UserResolver {
     return this.credentials.signIn(input, httpRefreshCookie(ctx), ctx.req.ip);
   }
 
-  @RateLimit(LIMITS.refreshPerIp)
   @Mutation((_type) => UserTokens)
   public async refreshToken(@Ctx() ctx: Context): Promise<UserTokens> {
-    return this.sessionService.refresh(httpRefreshCookie(ctx));
+    return this.sessionService.refresh(httpRefreshCookie(ctx), ctx.req.ip);
   }
 
   @Authorized()

@@ -1,26 +1,21 @@
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 import { Raw, type EntityManager, type Repository } from 'typeorm';
 import { InjectRepository } from '@/core/module';
 import { uniqueViolation } from '@/core/shared/unique-violation';
-import { clientKey, LIMITS, RateLimiter } from '@/modules/rate-limit/rate-limiter';
-import { Inject, Injectable } from '@/types/inversify';
+import { Injectable } from '@/types/inversify';
 import { mutationReturn } from '@/utils/helpers';
-import { hashPassword, passwordMatches } from './password';
+import { hashPassword } from './password';
 import { User } from './user.entity';
 import {
   PasswordAlreadySetException,
   UserExistException,
   UserNotFoundException,
-  WrongPassException,
 } from './user.exception';
-import { LoginInput, RegisterInput } from './user.input';
+import { RegisterInput } from './user.input';
 
 @Injectable()
 export class UserService {
-  constructor(
-    @InjectRepository(User) private readonly userRepository: Repository<User>,
-    @Inject(RateLimiter) private readonly limiter: RateLimiter
-  ) {}
+  constructor(@InjectRepository(User) private readonly userRepository: Repository<User>) {}
 
   public async findById(id: string): Promise<User> {
     const user = await this.userRepository.findOneBy({ id });
@@ -54,35 +49,13 @@ export class UserService {
     }
   }
 
-  /**
-   * Checks the credentials and returns the user; signing in is CredentialService.signIn. Attempts are limited per
-   * account (LIMITS) before the password is checked, so a guess over the limit is never compared.
-   */
-  public async authenticate(
-    { password, usernameOrEmailOrPhone }: LoginInput,
-    ip: string | undefined
-  ): Promise<User> {
-    const user = await this.userRepository.findOneBy([
+  /** The user a sign-in names, by username, email or phone number; checking the password is CredentialService.signIn's. */
+  public async findByLogin(usernameOrEmailOrPhone: string): Promise<User | null> {
+    return this.userRepository.findOneBy([
       { username: usernameOrEmailOrPhone },
       { email: usernameOrEmailOrPhone },
       { phoneNumber: usernameOrEmailOrPhone },
     ]);
-
-    // By the account found, so its username, email and phone share one count; an unknown one by a hash of what was
-    // typed, which has no length limit, so a huge string can't make a huge Redis key
-    const account =
-      user?.id ??
-      createHash('sha256').update(usernameOrEmailOrPhone.trim().toLowerCase()).digest('hex');
-    await this.limiter.hit(LIMITS.signInPerAccountPerIp, `${account}:${clientKey(ip)}`);
-    await this.limiter.hit(LIMITS.signInPerAccount, account);
-
-    if (!user) {
-      throw new UserNotFoundException();
-    }
-    if (!(await passwordMatches(user, password))) {
-      throw new WrongPassException();
-    }
-    return user;
   }
 
   public async getAll(): Promise<User[]> {

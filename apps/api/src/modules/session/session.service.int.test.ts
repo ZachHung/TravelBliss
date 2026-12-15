@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import { useBackingServices } from '@integration/backing-services';
 import { ErrorCode } from '@/core/shared/error-code';
+import { RateLimiter } from '@/modules/rate-limit/rate-limiter';
 import { memoryCookie } from './session.fakes';
 import { SessionService } from './session.service';
 
@@ -10,7 +11,7 @@ const backing = useBackingServices();
 const setup = () => {
   const store = backing.redis;
   const users = { findById: vi.fn().mockResolvedValue({ id: 'u1' }) };
-  const service = new SessionService(users as never, store);
+  const service = new SessionService(users as never, store, new RateLimiter(store));
   return { store, users, service };
 };
 
@@ -21,27 +22,31 @@ describe('SessionService against Redis', () => {
     await service.start('u1', { remember: true }, started);
 
     const first = memoryCookie(started.token);
-    expect((await service.refresh(first)).accessToken).toBeTruthy();
+    expect((await service.refresh(first, '203.0.113.7')).accessToken).toBeTruthy();
     expect(first.token).not.toBe(started.token);
 
     // The old token is now a used one...
-    await expect(service.refresh(memoryCookie(started.token))).rejects.toMatchObject({
-      extensions: { code: ErrorCode.INVALID_TOKEN },
-    });
+    await expect(service.refresh(memoryCookie(started.token), '203.0.113.7')).rejects.toMatchObject(
+      {
+        extensions: { code: ErrorCode.INVALID_TOKEN },
+      }
+    );
     // ...and reusing it revoked the new token as well
     expect(await store.keys('refreshToken:*')).toEqual([]);
   });
 
   it('refuses to refresh without a cookie, or for a user that no longer exists', async () => {
     const { service, users } = setup();
-    await expect(service.refresh(memoryCookie())).rejects.toMatchObject({
+    await expect(service.refresh(memoryCookie(), '203.0.113.7')).rejects.toMatchObject({
       extensions: { code: ErrorCode.INVALID_COOKIES },
     });
 
     const started = memoryCookie();
     await service.start('u1', { remember: true }, started);
     users.findById.mockRejectedValue(new Error('gone'));
-    await expect(service.refresh(memoryCookie(started.token))).rejects.toThrow('gone');
+    await expect(service.refresh(memoryCookie(started.token), '203.0.113.7')).rejects.toThrow(
+      'gone'
+    );
   });
 
   it('authenticate accepts a valid access token, and rejects it after end()', async () => {
@@ -105,7 +110,9 @@ describe('SessionService against Redis', () => {
 
       // The phone: its unexpired access token stops working, and so does its refresh token
       expect(await service.authenticate(`Bearer ${phone.accessToken}`)).toBeUndefined();
-      await expect(service.refresh(memoryCookie(phone.cookie.token))).rejects.toMatchObject({
+      await expect(
+        service.refresh(memoryCookie(phone.cookie.token), '203.0.113.7')
+      ).rejects.toMatchObject({
         extensions: { code: ErrorCode.INVALID_TOKEN },
       });
       // The laptop's old token too; the fresh pair works, and its refresh cookie was re-issued
@@ -113,7 +120,9 @@ describe('SessionService against Redis', () => {
       expect(await service.authenticate(`Bearer ${fresh.accessToken}`)).toMatchObject({
         user: { id: 'u1' },
       });
-      await expect(service.refresh(memoryCookie(laptop.cookie.token))).resolves.toMatchObject({
+      await expect(
+        service.refresh(memoryCookie(laptop.cookie.token), '203.0.113.7')
+      ).resolves.toMatchObject({
         accessToken: expect.any(String),
       });
     });
@@ -154,7 +163,7 @@ describe('SessionService against Redis', () => {
       await service.start('u1', { remember: true }, cookie);
 
       vi.setSystemTime(start.getTime() + 8 * day);
-      await expect(service.refresh(cookie)).rejects.toMatchObject({
+      await expect(service.refresh(cookie, '203.0.113.7')).rejects.toMatchObject({
         extensions: { code: ErrorCode.INVALID_TOKEN },
       });
     });
@@ -174,20 +183,20 @@ describe('SessionService against Redis', () => {
       await service.start('u1', { remember: true }, cookie);
 
       vi.setSystemTime(start.getTime() + 5 * day);
-      await service.refresh(cookie);
+      await service.refresh(cookie, '203.0.113.7');
       expect(cookieExpiry(cookie)).toBe(start.getTime() + 12 * day);
 
       vi.setSystemTime(start.getTime() + 10 * day);
-      await service.refresh(cookie);
+      await service.refresh(cookie, '203.0.113.7');
       expect(cookieExpiry(cookie)).toBe(start.getTime() + 17 * day);
 
       vi.setSystemTime(start.getTime() + 16 * day);
-      await service.refresh(cookie);
+      await service.refresh(cookie, '203.0.113.7');
       // Idle would give day 23; the cap from the day-0 sign-in wins
       expect(cookieExpiry(cookie)).toBe(start.getTime() + 20 * day);
 
       vi.setSystemTime(start.getTime() + 21 * day);
-      await expect(service.refresh(cookie)).rejects.toMatchObject({
+      await expect(service.refresh(cookie, '203.0.113.7')).rejects.toMatchObject({
         extensions: { code: ErrorCode.INVALID_TOKEN },
       });
     });

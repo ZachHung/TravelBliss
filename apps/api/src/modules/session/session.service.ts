@@ -4,6 +4,7 @@ import { JwtPayload, sign, verify } from 'jsonwebtoken';
 import { env } from '@/config/env';
 import logger from '@/config/logger';
 import TOKEN from '@/core/container/types.container';
+import { LIMITS, RateLimiter } from '@/modules/rate-limit/rate-limiter';
 import { UserNotFoundException } from '@/modules/user/user.exception';
 import { UserService } from '@/modules/user/user.service';
 import { Inject, Injectable } from '@/types/inversify';
@@ -52,7 +53,8 @@ const verifyToken = (token: string, secret: string): TokenClaims | undefined => 
 export class SessionService {
   constructor(
     @Inject(UserService) private readonly users: UserService,
-    @Inject(TOKEN.Store.Redis) private readonly store: Redis
+    @Inject(TOKEN.Store.Redis) private readonly store: Redis,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter
   ) {}
 
   /**
@@ -104,11 +106,16 @@ export class SessionService {
     return { accessToken };
   }
 
-  public async refresh(cookie: RefreshCookie): Promise<UserTokens> {
+  /**
+   * Rotates the refresh token. Counted per IP (`ip`, the client's req.ip) only once the cookie decrypts: a guest's
+   * page load asks for a refresh to learn it has no session, and fails here before touching Redis.
+   */
+  public async refresh(cookie: RefreshCookie, ip: string | undefined): Promise<UserTokens> {
     const refreshToken = cookie.read();
     if (!refreshToken) {
       throw new InvalidCookiesException();
     }
+    await this.limiter.hit(LIMITS.refreshPerIp, { ip });
 
     const refreshTokenAuth = verifyToken(refreshToken, env().API_SECRET_REFRESH);
     if (!refreshTokenAuth) {

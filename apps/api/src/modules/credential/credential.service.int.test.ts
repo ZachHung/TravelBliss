@@ -1,7 +1,11 @@
 import { useBackingServices } from '@integration/backing-services';
+import { ErrorCode } from '@/core/shared/error-code';
+import { LIMITS, RateLimiter } from '@/modules/rate-limit/rate-limiter';
 import { memoryCookie } from '@/modules/session/session.fakes';
 import { SessionService } from '@/modules/session/session.service';
 import { hashPassword } from '@/modules/user/password';
+import { User } from '@/modules/user/user.entity';
+import { UserService } from '@/modules/user/user.service';
 import { CredentialService } from './credential.service';
 
 // Built at runtime: secret scanners flag password-like literals, even in tests
@@ -15,12 +19,12 @@ const setup = async () => {
   const user = { id: 'u1', password: await hashPassword(oldPassword) };
   const users = {
     findById: vi.fn(async () => user),
-    authenticate: vi.fn(async () => user),
     writePassword: vi.fn(async () => user),
     setPassword: vi.fn(async () => user),
   };
-  const sessions = new SessionService(users as never, backing.redis);
-  const credentials = new CredentialService(users as never, sessions);
+  const limiter = new RateLimiter(backing.redis);
+  const sessions = new SessionService(users as never, backing.redis, limiter);
+  const credentials = new CredentialService(users as never, sessions, limiter);
   const signedIn = async (accessToken: string) => sessions.authenticate(`Bearer ${accessToken}`);
   return { users, sessions, credentials, signedIn };
 };
@@ -53,7 +57,7 @@ describe('CredentialService against Redis', () => {
     expect(env.users.writePassword).toHaveBeenCalledWith(newPassword, 'u1');
     expect(await env.signedIn(thisDevice.accessToken)).toBeUndefined();
     expect(await env.signedIn(otherDevice.accessToken)).toBeUndefined();
-    await expect(env.sessions.refresh(otherDevice.cookie)).rejects.toThrow();
+    await expect(env.sessions.refresh(otherDevice.cookie, '203.0.113.7')).rejects.toThrow();
     expect(await env.signedIn(accessToken)).toMatchObject({ user: { id: 'u1' } });
   });
 
@@ -66,5 +70,64 @@ describe('CredentialService against Redis', () => {
 
     expect(env.users.setPassword).toHaveBeenCalledWith(newPassword, 'u1');
     expect(await env.signedIn(thisDevice.accessToken)).toMatchObject({ user: { id: 'u1' } });
+  });
+});
+
+// Real Postgres (finding the account) and Redis (the counts): the limits are keyed by the account sign-in finds
+describe('CredentialService sign-in limits against Postgres and Redis', () => {
+  const setupSignIn = async () => {
+    const limiter = new RateLimiter(backing.redis);
+    const repository = backing.dataSource.getRepository(User);
+    const users = new UserService(repository);
+    const credentials = new CredentialService(
+      users,
+      new SessionService(users, backing.redis, limiter),
+      limiter
+    );
+    await repository.save({
+      fullName: 'Bo',
+      username: 'bo',
+      email: 'bo@example.com',
+      phoneNumber: '+84901234567',
+      password: await hashPassword(oldPassword),
+    });
+    return (usernameOrEmailOrPhone: string, ip: string, password = newPassword) =>
+      credentials.signIn({ usernameOrEmailOrPhone, password }, memoryCookie(), ip);
+  };
+  const tooMany = { extensions: { code: ErrorCode.TOO_MANY_ATTEMPTS } };
+
+  it("counts one account however it's named: username, email and phone share one count", async () => {
+    const signIn = await setupSignIn();
+    const names = ['bo', 'bo@example.com', '+84901234567'];
+    for (let n = 0; n < LIMITS.signInPerAccountPerIp.max; n++) {
+      await expect(signIn(names[n % 3], '203.0.113.1')).rejects.toMatchObject({
+        extensions: { code: ErrorCode.WRONG_PASSWORD },
+      });
+    }
+
+    await expect(signIn('bo', '203.0.113.1', oldPassword)).rejects.toMatchObject(tooMany);
+  });
+
+  it("doesn't let a guesser on one IP lock the account's owner out from another", async () => {
+    const signIn = await setupSignIn();
+    for (let n = 0; n < LIMITS.signInPerAccountPerIp.max; n++) {
+      await signIn('bo', '203.0.113.1').catch(() => {});
+    }
+    await expect(signIn('bo', '203.0.113.1')).rejects.toMatchObject(tooMany);
+
+    await expect(signIn('bo', '198.51.100.1', oldPassword)).resolves.toMatchObject({
+      accessToken: expect.any(String),
+    });
+  });
+
+  it('still limits one account when the guesses come from many IPs', async () => {
+    const signIn = await setupSignIn();
+    for (let n = 0; n < LIMITS.signInPerAccount.max; n++) {
+      await expect(signIn('Ghost', `10.0.${n >> 8}.${n & 255}`)).rejects.toMatchObject({
+        extensions: { code: ErrorCode.USER_NOT_FOUND },
+      });
+    }
+
+    await expect(signIn('Ghost', '198.51.100.1')).rejects.toMatchObject(tooMany);
   });
 });

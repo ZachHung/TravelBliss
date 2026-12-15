@@ -1,4 +1,6 @@
 import { sign } from 'jsonwebtoken';
+import { ErrorCode } from '@/core/shared/error-code';
+import { LIMITS } from '@/modules/rate-limit/rate-limiter';
 import { UserNotFoundException } from '@/modules/user/user.exception';
 import { memoryCookie } from './session.fakes';
 import { SessionService } from './session.service';
@@ -14,8 +16,9 @@ const setup = () => {
     unlink: vi.fn(),
   };
   const users = { findById: vi.fn().mockResolvedValue({ id: 'u1' }) };
-  const service = new SessionService(users as never, store as never);
-  return { store, users, service };
+  const limiter = { hit: vi.fn() };
+  const service = new SessionService(users as never, store as never, limiter as never);
+  return { store, users, limiter, service };
 };
 
 describe('SessionService', () => {
@@ -49,5 +52,17 @@ describe('SessionService', () => {
     expect(await service.authenticate('Bearer nonsense')).toBeUndefined();
     expect(await service.authenticate(`Bearer ${forged}`)).toBeUndefined();
     expect(await service.authenticate(forged)).toBeUndefined();
+  });
+
+  it("counts a refresh by IP only once its cookie decrypts, so a guest's page load isn't counted", async () => {
+    const { service, limiter } = setup();
+
+    await expect(service.refresh(memoryCookie(), '203.0.113.7')).rejects.toMatchObject({
+      extensions: { code: ErrorCode.INVALID_COOKIES },
+    });
+    expect(limiter.hit).not.toHaveBeenCalled();
+
+    await service.refresh(memoryCookie('a.refresh.token'), '203.0.113.7').catch(() => {});
+    expect(limiter.hit).toHaveBeenCalledWith(LIMITS.refreshPerIp, { ip: '203.0.113.7' });
   });
 });
