@@ -13,6 +13,13 @@ const perIp: Limit = {
   windowSeconds: 60,
   key: ({ context }) => context.req.ip,
 };
+// Counts only calls naming an account; the rest aren't counted at all
+const perNamedAccount: Limit = {
+  name: 'test:named',
+  max: 1,
+  windowSeconds: 60,
+  key: ({ args }) => (args.account === 'anonymous' ? null : args.account),
+};
 const perAccount: Limit = {
   name: 'test:account',
   max: 2,
@@ -30,6 +37,12 @@ class GuardedResolver {
   @RateLimit(perIp, perAccount)
   @Mutation(() => Boolean)
   public signIn(@Arg('account') _account: string): boolean {
+    return true;
+  }
+
+  @RateLimit(perNamedAccount)
+  @Mutation(() => Boolean)
+  public refresh(@Arg('account') _account: string): boolean {
     return true;
   }
 }
@@ -74,5 +87,17 @@ describe('@RateLimit', () => {
       ErrorCode.TOO_MANY_ATTEMPTS,
     ]);
     expect(await run('mutation { signIn(account: "other") }', '203.0.113.3')).toEqual([]);
+  });
+
+  it("doesn't count a call whose limit has no key for it", async () => {
+    const run = await setup();
+    for (let n = 0; n < 3; n++) {
+      expect(await run('mutation { refresh(account: "anonymous") }', '203.0.113.1')).toEqual([]);
+    }
+    await run('mutation { refresh(account: "an") }', '203.0.113.1');
+
+    expect(await run('mutation { refresh(account: "an") }', '203.0.113.1')).toEqual([
+      ErrorCode.TOO_MANY_ATTEMPTS,
+    ]);
   });
 });

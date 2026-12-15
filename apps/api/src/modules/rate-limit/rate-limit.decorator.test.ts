@@ -1,6 +1,8 @@
-import { buildSchema } from 'type-graphql';
+import { buildSchema, type ResolverData } from 'type-graphql';
 import { resolversOf } from '@/core/module';
 import { modules } from '@/modules';
+import { httpRefreshCookie } from '@/modules/session/refresh-cookie';
+import { type Context } from '@/types';
 import { clientKey, LIMITS } from './rate-limiter';
 
 describe('@RateLimit on the API', () => {
@@ -36,5 +38,25 @@ describe('clientKey', () => {
 
   it('keeps a missing address missing', () => {
     expect(clientKey(undefined)).toBeUndefined();
+  });
+});
+
+describe('refreshPerIp', () => {
+  // A request from 203.0.113.9 with these cookies
+  const request = (cookies: Record<string, string>) =>
+    ({ context: { req: { ip: '203.0.113.9', cookies } } }) as unknown as ResolverData<Context>;
+
+  it("doesn't count a guest's refresh, which carries no refresh cookie", () => {
+    expect(LIMITS.refreshPerIp.key(request({}))).toBeNull();
+  });
+
+  it('counts a refresh that carries a refresh cookie, by IP', () => {
+    const set: Record<string, string> = {};
+    httpRefreshCookie({
+      req: {},
+      res: { cookie: (name: string, value: string) => (set[name] = value) },
+    } as never).write('a.refresh.token', Math.floor(Date.now() / 1000) + 60);
+
+    expect(LIMITS.refreshPerIp.key(request(set))).toBe('203.0.113.9');
   });
 });

@@ -23,7 +23,10 @@ export class RateLimitMiddleware implements MiddlewareInterface<Context> {
     const { parentType, fieldName } = data.info;
     const limits = parentType.getFields()[fieldName].extensions[EXTENSION] as Limit[];
     for (const limit of limits) {
-      await this.limiter.hit(limit, limit.key(data));
+      const key = limit.key(data);
+      if (key !== null) {
+        await this.limiter.hit(limit, key);
+      }
     }
     return next();
   }

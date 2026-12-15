@@ -1,6 +1,7 @@
 import { Redis } from 'ioredis';
 import { type ResolverData } from 'type-graphql';
 import TOKEN from '@/core/container/types.container';
+import { httpRefreshCookie } from '@/modules/session/refresh-cookie';
 import { type Context } from '@/types';
 import { Inject, Injectable } from '@/types/inversify';
 import { TooManyAttemptsException } from './rate-limit.exception';
@@ -11,9 +12,9 @@ export interface Window {
   windowSeconds: number;
 }
 
-/** A window, and what each request is counted by: the client's IP, or what it names (the account tried). */
+/** A window, and what each request is counted by (the client's IP); null when this request isn't counted at all. */
 export interface Limit extends Window {
-  key: (data: ResolverData<Context>) => string | undefined;
+  key: (data: ResolverData<Context>) => string | undefined | null;
 }
 
 /**
@@ -39,6 +40,10 @@ export const clientKey = (ip: string | undefined): string | undefined => {
 
 // req.ip is the real client behind Funnel and Caddy (TRUSTED_PROXIES)
 const byIp = ({ context }: ResolverData<Context>) => clientKey(context.req.ip);
+// A guest's page load asks for a refresh to learn it has no session: without a cookie that decrypts, the refresh fails
+// before it touches Redis, so only a refresh that carries one is counted
+const byIpWithRefreshCookie = (data: ResolverData<Context>) =>
+  httpRefreshCookie(data.context).read() ? byIp(data) : null;
 
 /**
  * Every limit on guests' attempts, in one place (#260). Per-IP limits leave room for many people behind one shared
@@ -59,7 +64,7 @@ export const LIMITS = {
     windowSeconds: 15 * 60,
     key: byIp,
   },
-  refreshPerIp: { name: 'refresh:ip', max: 60, windowSeconds: 60, key: byIp },
+  refreshPerIp: { name: 'refresh:ip', max: 60, windowSeconds: 60, key: byIpWithRefreshCookie },
 } satisfies Record<string, Window | Limit>;
 
 /**
