@@ -28,8 +28,8 @@
     "migration:down": "pnpm typeorm migration:revert"
   },
   "dependencies": {
-    "@apollo/server": "^5.5.4",
-    "@as-integrations/express5": "^1.1.2",
+    "@apollo/server": "^6.0.0",
+    "@as-integrations/express5": "^2.0.0",
     "arctic": "3.7.0",
     "bcrypt": "^6.0.0",
     "class-validator": "^0.15.1",
