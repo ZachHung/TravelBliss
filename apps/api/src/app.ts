@@ -24,6 +24,7 @@ import { resolversOf } from './core/module';
 import { withErrorCodes } from './core/shared/error-code';
 import { modules } from './modules';
 import { SessionService } from './modules/session/session.service';
+import { noPasswordHash } from './modules/user/password';
 import { type Context } from './types';
 import { TRUSTED_PROXIES, webOrigin } from './utils/helpers';
 
@@ -34,6 +35,8 @@ export const bootstrap = async (): Promise<void> => {
   const app = express();
   const httpServer = http.createServer(app);
   await PostgresDataSource.initialize();
+  // Before the first sign-in, so an unknown account's first attempt costs one comparison like the rest (#260)
+  await noPasswordHash();
   // schema.graphql is written by `pnpm schema` (CI checks it is current), not on every start
   const schema = withErrorCodes(
     await buildSchema({

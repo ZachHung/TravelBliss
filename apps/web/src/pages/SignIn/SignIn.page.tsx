@@ -32,8 +32,10 @@ const initialValues = {
 };
 
 const formErrors: FormError<typeof initialValues> = {
-  [ErrorCode.USER_NOT_FOUND]: [{ fieldName: 'phoneNumber', message: 'This user does not exist' }],
-  [ErrorCode.WRONG_PASSWORD]: [{ fieldName: 'password', message: 'Wrong password' }],
+  // The API doesn't say which was wrong, so nobody can use this form to find out who has an account
+  [ErrorCode.INVALID_CREDENTIALS]: [
+    { fieldName: 'password', message: 'Wrong username or password' },
+  ],
 };
 
 const validationSchema = createValidationSchema({

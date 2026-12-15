@@ -11,7 +11,7 @@ import { signedIn, signedOut } from './token';
 export type Session = {
   /** The signed-in user, or undefined for a guest. */
   user: GetMeQuery['me'] | undefined;
-  /** Resolves once the user is loaded; rejects with the GraphQL error (e.g. WRONG_PASSWORD) for forms to map. */
+  /** Resolves once the user is loaded; rejects with the GraphQL error (e.g. INVALID_CREDENTIALS) for forms to map. */
   signIn: (input: LoginInput) => Promise<void>;
   signOut: () => Promise<void>;
   /** True from the login request until the signed-in user is loaded. */

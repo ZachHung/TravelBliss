@@ -4,7 +4,7 @@ import { SessionService } from '@/modules/session/session.service';
 import { UserTokens } from '@/modules/session/session.type';
 import { passwordMatches } from '@/modules/user/password';
 import { User } from '@/modules/user/user.entity';
-import { UserNotFoundException, WrongPassException } from '@/modules/user/user.exception';
+import { InvalidCredentialsException, WrongPassException } from '@/modules/user/user.exception';
 import { ChangePasswordInput, LoginInput } from '@/modules/user/user.input';
 import { UserService } from '@/modules/user/user.service';
 import { Inject, Injectable } from '@/types/inversify';
@@ -36,11 +36,10 @@ export class CredentialService {
     await this.limiter.hit(LIMITS.signInPerAccountPerIp, attempt);
     await this.limiter.hit(LIMITS.signInPerAccount, attempt);
 
-    if (!user) {
-      throw new UserNotFoundException();
-    }
-    if (!(await passwordMatches(user, password))) {
-      throw new WrongPassException();
+    // Compared before anything else, even for an unknown account: one error, in the same time, either way (#260)
+    const matches = await passwordMatches(user, password);
+    if (!user || !matches) {
+      throw new InvalidCredentialsException();
     }
     return this.sessions.start(user.id, { remember: !!hasRefresh }, cookie);
   }
