@@ -27,13 +27,17 @@ describe('SignIn page', () => {
     expect(await screen.findAllByText('This field is required')).toHaveLength(2);
   });
 
-  it('shows the server error next to the password field', async () => {
+  it('shows a failed sign-in next to the password field, without saying which part was wrong', async () => {
     renderPage([
       getMeUnauthenticated,
       {
         request: { query: LOGIN, variables: () => true },
         result: {
-          errors: [new GraphQLError('Wrong password', { extensions: { code: 'WRONG_PASSWORD' } })],
+          errors: [
+            new GraphQLError('Wrong username or password', {
+              extensions: { code: 'INVALID_CREDENTIALS' },
+            }),
+          ],
         },
       },
     ]);
@@ -45,7 +49,10 @@ describe('SignIn page', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
 
-    expect(await screen.findByText('Wrong password')).toBeInTheDocument();
+    const message = await screen.findByText('Wrong username or password');
+    expect(screen.getByLabelText(/^password/i, { selector: 'input' })).toHaveAccessibleDescription(
+      message.textContent!
+    );
   });
 
   it('shows how long to wait once sign-in attempts are limited', async () => {

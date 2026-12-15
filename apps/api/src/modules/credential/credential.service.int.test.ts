@@ -101,7 +101,7 @@ describe('CredentialService sign-in limits against Postgres and Redis', () => {
     const names = ['bo', 'bo@example.com', '+84901234567'];
     for (let n = 0; n < LIMITS.signInPerAccountPerIp.max; n++) {
       await expect(signIn(names[n % 3], '203.0.113.1')).rejects.toMatchObject({
-        extensions: { code: ErrorCode.WRONG_PASSWORD },
+        extensions: { code: ErrorCode.INVALID_CREDENTIALS },
       });
     }
 
@@ -124,7 +124,7 @@ describe('CredentialService sign-in limits against Postgres and Redis', () => {
     const signIn = await setupSignIn();
     for (let n = 0; n < LIMITS.signInPerAccount.max; n++) {
       await expect(signIn('Ghost', `10.0.${n >> 8}.${n & 255}`)).rejects.toMatchObject({
-        extensions: { code: ErrorCode.USER_NOT_FOUND },
+        extensions: { code: ErrorCode.INVALID_CREDENTIALS },
       });
     }
 

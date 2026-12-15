@@ -1,7 +1,15 @@
+import type * as Bcrypt from 'bcrypt';
+import { compare } from 'bcrypt';
 import { ErrorCode } from '@/core/shared/error-code';
 import { memoryCookie } from '@/modules/session/session.fakes';
 import { hashPassword } from '@/modules/user/password';
 import { CredentialService } from './credential.service';
+
+// The real bcrypt, watched: each failed sign-in must pay for one comparison
+vi.mock('bcrypt', async (importOriginal) => {
+  const bcrypt = await importOriginal<typeof Bcrypt>();
+  return { ...bcrypt, compare: vi.fn(bcrypt.compare) };
+});
 
 // Built at runtime: secret scanners flag password-like literals, even in tests
 const oldPassword = 'o'.repeat(9);
@@ -46,22 +54,23 @@ describe('CredentialService', () => {
     expect(sessions.start).toHaveBeenNthCalledWith(2, 'u1', { remember: false }, cookie);
   });
 
-  it('signIn fails a wrong password, an unknown user, and a user without a password, and starts no session', async () => {
+  it('signIn fails a wrong password, an unknown user and a user without a password alike, each after one bcrypt comparison', async () => {
     const { credentials, sessions, user, cookie } = await setup();
     const signIn = (usernameOrEmailOrPhone: string, password: string) =>
       credentials.signIn({ usernameOrEmailOrPhone, password }, cookie, '203.0.113.7');
+    const invalid = { extensions: { code: ErrorCode.INVALID_CREDENTIALS } };
+    // Not wall-clock time, which would be flaky: that each case pays the same bcrypt comparison
+    const comparedOnce = async (attempt: Promise<unknown>) => {
+      vi.mocked(compare).mockClear();
+      await expect(attempt).rejects.toMatchObject(invalid);
+      expect(compare).toHaveBeenCalledTimes(1);
+    };
 
-    await expect(signIn('an', newPassword)).rejects.toMatchObject({
-      extensions: { code: ErrorCode.WRONG_PASSWORD },
-    });
-    await expect(signIn('nobody', oldPassword)).rejects.toMatchObject({
-      extensions: { code: ErrorCode.USER_NOT_FOUND },
-    });
+    await comparedOnce(signIn('an', newPassword));
+    await comparedOnce(signIn('nobody', oldPassword));
     // Signs in only through a linked sign-in: any password is a wrong one
     user.password = null;
-    await expect(signIn('an', oldPassword)).rejects.toMatchObject({
-      extensions: { code: ErrorCode.WRONG_PASSWORD },
-    });
+    await comparedOnce(signIn('an', oldPassword));
     expect(sessions.start).not.toHaveBeenCalled();
   });
 
