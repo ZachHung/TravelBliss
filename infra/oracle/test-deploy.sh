@@ -122,6 +122,18 @@ step '--force redeploys the live commit' 0 t-a '== Live: t-a' -- t-a --force
 good t-b
 step 'good deploy' 0 t-b '== Live: t-b' -- t-b
 check 'api container reports healthy' 0 -- api_healthy
+# Every response carries the browser security headers and no Server header (#260): the app's and the API's alike
+security_headers() {
+  local headers want
+  headers=$(curl -sfI -m 3 "$TRAVELBLISS_SITE$1") || return 1
+  for want in "Content-Security-Policy: default-src 'self'" 'Strict-Transport-Security: max-age=31536000' \
+    'X-Content-Type-Options: nosniff' 'Referrer-Policy: strict-origin-when-cross-origin'; do
+    grep -qiF "$want" <<<"$headers" || { echo "missing: $want"; return 1; }
+  done
+  if grep -qi '^server:' <<<"$headers"; then echo 'has a Server header'; return 1; fi
+}
+check 'security headers on the app (/)' 0 -- security_headers /
+check 'security headers on the API (/health)' 0 -- security_headers /health
 # A build that needs a variable this VM doesn't set (#215)
 grep -v '^API_COOKIE_NAME=' "$WORK/test.vars" >"$WORK/incomplete.vars"
 good t-envless
