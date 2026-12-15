@@ -25,6 +25,11 @@ describe('a new password', () => {
     expect(await setPassword(euros(25))).toBe(false);
   });
 
+  it('counts a malformed password (a lone surrogate, 3 bytes) without throwing, so it gets a validation error', async () => {
+    await expect(accepts(SetPasswordInput, 'password', `${ascii(8)}\ud800`)).resolves.toBe(true);
+    await expect(accepts(SetPasswordInput, 'password', `${ascii(71)}\ud800`)).resolves.toBe(false);
+  });
+
   it('is checked the same way when registering, changing and setting a password', async () => {
     for (const [Input, field] of [
       [RegisterInput, 'password'],

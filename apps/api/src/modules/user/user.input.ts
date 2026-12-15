@@ -1,4 +1,4 @@
-import { IsByteLength, IsDate, IsEmail, IsOptional, MinLength } from 'class-validator';
+import { IsDate, IsEmail, IsOptional, MinLength, ValidateBy } from 'class-validator';
 import { Field, InputType } from 'type-graphql';
 import { User } from './user.entity';
 
@@ -9,7 +9,14 @@ import { User } from './user.entity';
  */
 const IsNewPassword = (): PropertyDecorator => (target, property) => {
   MinLength(8)(target, property);
-  IsByteLength(0, 72, { message: '$property must be at most 72 bytes' })(target, property);
+  // Buffer.byteLength, not class-validator's IsByteLength: that uses encodeURI, which throws on a lone surrogate
+  ValidateBy({
+    name: 'maxBytes',
+    validator: {
+      validate: (value) => typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= 72,
+      defaultMessage: () => '$property must be at most 72 bytes',
+    },
+  })(target, property);
 };
 
 @InputType()
