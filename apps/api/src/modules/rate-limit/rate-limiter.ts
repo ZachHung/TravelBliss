@@ -69,7 +69,15 @@ const keyPart = (part: Part, { ip, account }: Attempt): string => {
 export const LIMITS = {
   // Counted by CredentialService.signIn, by the account found, so its username, email and phone share one count.
   // Per account and IP stops one guesser; the looser count across IPs slows many, and locking a user out with it
-  // takes several IPs, each also held by signInPerIp
+  // takes several IPs, each also held by signInPerIp.
+  // Chosen tradeoffs (#260, PR #261):
+  // - Every attempt counts, successful ones too, and is counted before the password is compared. Checking first and
+  //   counting only failures would let simultaneous guesses all pass the check before any is counted; one atomic
+  //   INCR per attempt can't be raced.
+  // - A guesser on the owner's own IP (one NAT) can fill the account-and-IP count, and the owner is then refused
+  //   from that IP for up to 15 minutes. No count can tell them apart: once it is full, the password is never
+  //   compared, and comparing it past the limit to let a correct one through would give the guesser unlimited
+  //   guesses. The owner can still sign in from any other IP, and a remembered session isn't affected.
   signInPerAccountPerIp: {
     name: 'signIn:accountIp',
     max: 10,
