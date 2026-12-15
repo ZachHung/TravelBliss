@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { Raw, type EntityManager, type Repository } from 'typeorm';
 import { InjectRepository } from '@/core/module';
 import { uniqueViolation } from '@/core/shared/unique-violation';
@@ -68,8 +68,11 @@ export class UserService {
       { phoneNumber: usernameOrEmailOrPhone },
     ]);
 
-    // By the account found, so its username, email and phone share one count; an unknown one by what was typed
-    const account = user?.id ?? usernameOrEmailOrPhone.trim().toLowerCase();
+    // By the account found, so its username, email and phone share one count; an unknown one by a hash of what was
+    // typed, which has no length limit, so a huge string can't make a huge Redis key
+    const account =
+      user?.id ??
+      createHash('sha256').update(usernameOrEmailOrPhone.trim().toLowerCase()).digest('hex');
     await this.limiter.hit(LIMITS.signInPerAccountPerIp, `${account}:${clientKey(ip)}`);
     await this.limiter.hit(LIMITS.signInPerAccount, account);
 

@@ -125,4 +125,18 @@ describe('UserService sign-in limits against Redis', () => {
 
     await expect(attempt('198.51.100.1')).rejects.toMatchObject(tooMany);
   });
+
+  it('counts an unknown account by a short key, however long the text typed', async () => {
+    const { service } = await setup();
+    const typed = 'x'.repeat(100_000);
+    await expect(
+      service.authenticate({ usernameOrEmailOrPhone: typed, password: second }, '203.0.113.1')
+    ).rejects.toMatchObject({ extensions: { code: ErrorCode.USER_NOT_FOUND } });
+
+    const keys = await backing.redis.keys('rateLimit:*');
+    expect(keys).toHaveLength(2);
+    for (const key of keys) {
+      expect(key.length).toBeLessThan(200);
+    }
+  });
 });
