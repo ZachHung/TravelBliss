@@ -22,7 +22,7 @@ import TextGradient from '@/components/TextGradient/TextGradient';
 import { ROUTES } from '@/constants';
 import { type FormError } from '@/errors/errorMessages';
 import useRegister from '@/hooks/graphql/useRegister';
-import createValidationSchema from '@/validations';
+import createValidationSchema, { newPassword } from '@/validations';
 
 const initialValues = {
   fullName: '',
@@ -45,7 +45,7 @@ const validationSchema = createValidationSchema<typeof initialValues>({
   username: z.string().trim().min(1, 'This field is required'),
   phoneNumber: z.string().trim().regex(phoneRegex, 'Invalid phone number'),
   email: z.string().trim().email('Invalid email'),
-  password: z.string().trim().min(8, 'Password should have at least 8 character'),
+  password: newPassword,
   birthday: z.iso
     .date({ error: 'Please pick your birthday' })
     .refine((date) => date <= maxBirthday, 'You need to be 18 or older to register'),

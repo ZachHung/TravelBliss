@@ -1,6 +1,16 @@
-import { IsDate, IsEmail, IsOptional, MinLength } from 'class-validator';
+import { IsByteLength, IsDate, IsEmail, IsOptional, MinLength } from 'class-validator';
 import { Field, InputType } from 'type-graphql';
 import { User } from './user.entity';
+
+/**
+ * Every password a user sets (registering, changing, setting): 8 characters to 72 bytes of UTF-8. bcrypt reads only
+ * the first 72 bytes, so a longer one would be accepted and partly ignored. Counted in bytes, so a password in a
+ * non-Latin script reaches the limit in fewer characters. Sign-in doesn't check it: a too-long password just fails.
+ */
+const IsNewPassword = (): PropertyDecorator => (target, property) => {
+  MinLength(8)(target, property);
+  IsByteLength(0, 72, { message: '$property must be at most 72 bytes' })(target, property);
+};
 
 @InputType()
 export class RegisterInput implements Partial<User> {
@@ -18,7 +28,7 @@ export class RegisterInput implements Partial<User> {
   @Field()
   public readonly phoneNumber: string;
 
-  @MinLength(8)
+  @IsNewPassword()
   @Field()
   public readonly password: string;
 
@@ -63,14 +73,14 @@ export class ChangePasswordInput {
   @Field()
   public readonly oldPassword!: string;
 
-  @MinLength(8)
+  @IsNewPassword()
   @Field()
   public readonly newPassword!: string;
 }
 
 @InputType()
 export class SetPasswordInput {
-  @MinLength(8)
+  @IsNewPassword()
   @Field()
   public readonly password!: string;
 }

@@ -24,7 +24,7 @@ import {
 import { errorDisplay, type FormError } from '@/errors/errorMessages';
 import { DISCONNECT_LINKED_SIGN_IN, SET_PASSWORD } from '@/graphql/mutations/linkedSignIn';
 import { LINKED_SIGN_IN_PROVIDERS, SIGN_IN_METHODS } from '@/graphql/queries/linkedSignIn';
-import createValidationSchema from '@/validations';
+import createValidationSchema, { newPassword } from '@/validations';
 
 type Me = SignInMethodsQuery['me'];
 
@@ -111,7 +111,7 @@ const SignInMethods = ({ me }: { me: Me }) => {
 const initialValues = { password: '', confirmPassword: '' };
 
 const validationSchema = createValidationSchema<typeof initialValues>({
-  password: z.string().min(8, 'Password should have at least 8 characters'),
+  password: newPassword,
   confirmPassword: z.string().min(1, 'This field is required'),
 }).refine((data) => data.confirmPassword === data.password, {
   message: 'Password did not match',
