@@ -39,6 +39,12 @@
       "env": ["GRAPHQL_SCHEMA"],
       "outputs": ["generated/codegen/**"]
     },
+    "@travelbliss/api#dev": {
+      "dependsOn": ["build"],
+      "persistent": true,
+      "cache": false,
+      "passThroughEnv": ["NODE_ENV"]
+    },
     "@travelbliss/api#schema": {
       "dependsOn": ["build"],
       "outputs": ["schema.graphql"]
