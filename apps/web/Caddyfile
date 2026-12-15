@@ -10,8 +10,23 @@
 	}
 }
 
+(security_headers) {
+	# Every response, the API's too: they share one origin (#260). Enforced, not report-only. Beyond 'self': Mantine
+	# injects styles at runtime ('unsafe-inline'), index.html loads Google Fonts, and the register page's photo is on
+	# Unsplash. No HSTS preload: the ts.net name belongs to Tailscale. Server is Caddy's own, removed.
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://images.unsplash.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
 :8080 {
 	encode zstd gzip
+
+	import security_headers
 
 	@api path /graphql /graphql/* /auth/* /health
 	handle @api {
@@ -23,5 +38,11 @@
 		# Client-side routes (/sign-in, /account, ...) all load the app
 		try_files {path} /index.html
 		file_server
+	}
+
+	# Caddy's own errors (a 502 while the API restarts) skip the site's header handlers, so they get the same ones
+	handle_errors {
+		import security_headers
+		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 }
