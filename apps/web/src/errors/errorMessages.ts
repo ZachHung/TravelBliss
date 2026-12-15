@@ -20,18 +20,32 @@ const messages: Partial<Record<ErrorCode, string>> = {
   [ErrorCode.LAST_SIGN_IN_METHOD]: 'Set a password before disconnecting your only way to sign in.',
 };
 
+/** How long until a rate limit lets the guest try again, rounded up to whole minutes. */
+const waitMessage = (retryAfterSeconds: unknown): string => {
+  const minutes = Math.max(1, Math.ceil(Number(retryAfterSeconds) / 60) || 1);
+  return `Too many attempts. Please try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`;
+};
+
 /** The message for an error code shown on its own; anything else (an unknown code, none) gets a generic one. */
-export const errorMessage = (code: unknown): string =>
-  messages[code as ErrorCode] ?? 'Something went wrong. Please try again.';
+export const errorMessage = (code: unknown, retryAfterSeconds?: unknown): string =>
+  code === ErrorCode.TOO_MANY_ATTEMPTS
+    ? waitMessage(retryAfterSeconds)
+    : (messages[code as ErrorCode] ?? 'Something went wrong. Please try again.');
 
 /** Whether a request failed: the API's errors, or anything from Apollo's link chain (the network, a bad response). */
 export const isRequestError = (error: unknown): boolean =>
   CombinedGraphQLErrors.is(error) || LinkError.is(error);
 
-/** Each error in a failed request, with its code and the field it names (`where`), if any. A network error has neither. */
-const errorsOf = (error: unknown): { code?: unknown; where?: unknown }[] =>
+/** Each error in a failed request: its code, the field it names (`where`) and how long to wait, if any. */
+const errorsOf = (
+  error: unknown
+): { code?: unknown; where?: unknown; retryAfterSeconds?: unknown }[] =>
   CombinedGraphQLErrors.is(error)
-    ? error.errors.map(({ extensions }) => ({ code: extensions?.code, where: extensions?.where }))
+    ? error.errors.map(({ extensions }) => ({
+        code: extensions?.code,
+        where: extensions?.where,
+        retryAfterSeconds: extensions?.retryAfterSeconds,
+      }))
     : [{}];
 
 /**
@@ -41,13 +55,13 @@ const errorsOf = (error: unknown): { code?: unknown; where?: unknown }[] =>
 export const errorDisplay = <V>(error: unknown, formErrors: FormError<V> = {}) => {
   const fields: { fieldName: keyof V; message: string }[] = [];
   let banner: string | undefined;
-  for (const { code, where } of errorsOf(error)) {
+  for (const { code, where, retryAfterSeconds } of errorsOf(error)) {
     const onFields = (formErrors[code as ErrorCode] ?? []).filter(
       ({ fieldName }) => !where || fieldName === where
     );
     fields.push(...onFields);
     if (!onFields.length) {
-      banner ??= errorMessage(code);
+      banner ??= errorMessage(code, retryAfterSeconds);
     }
   }
   return { fields, banner };

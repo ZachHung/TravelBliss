@@ -51,6 +51,17 @@ describe('errorDisplay', () => {
   });
 });
 
+describe('errorMessage', () => {
+  it('tells a rate-limited guest how many minutes to wait, rounded up', () => {
+    expect(errorMessage(ErrorCode.TOO_MANY_ATTEMPTS, 61)).toBe(
+      'Too many attempts. Please try again in 2 minutes.'
+    );
+    expect(errorMessage(ErrorCode.TOO_MANY_ATTEMPTS, 5)).toBe(
+      'Too many attempts. Please try again in 1 minute.'
+    );
+  });
+});
+
 describe('isRequestError', () => {
   it("is the API's errors or a request that failed on the way, not a bug in the caller's own code", async () => {
     expect(isRequestError(failed({ code: ErrorCode.USER_EXISTED }))).toBe(true);

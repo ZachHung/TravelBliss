@@ -83,16 +83,21 @@ describe('createSessionLink', () => {
     expect(CombinedGraphQLErrors.is(result)).toBe(true);
   });
 
-  it('fails with the outage, not as a sign-out, when the refresh itself fails, and keeps the token', async () => {
+  it('fails with the outage, not as a sign-out, when the refresh itself fails or is rate-limited, and keeps the token', async () => {
     signedIn('expired');
     const { fetchMock, run } = setup(
       new Response(JSON.stringify({ data: { refreshToken: { accessToken: 'good' } } }))
     );
     fetchMock
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(new Response('<html>502 Bad Gateway</html>', { status: 502 }));
+      .mockResolvedValueOnce(new Response('<html>502 Bad Gateway</html>', { status: 502 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ errors: [{ message: 'x', extensions: { code: 'TOO_MANY_ATTEMPTS' } }] })
+        )
+      );
 
-    for (const outage of [await run(), await run()]) {
+    for (const outage of [await run(), await run(), await run()]) {
       expect(CombinedGraphQLErrors.is(outage)).toBe(false);
       expect(accessToken()).toBe('expired');
     }

@@ -2,7 +2,8 @@ import { useBackingServices } from '@integration/backing-services';
 import { barrier } from '@integration/barrier';
 import { UpdateQueryBuilder } from 'typeorm';
 import { ErrorCode } from '@/core/shared/error-code';
-import { passwordMatches } from './password';
+import { LIMITS, RateLimiter } from '@/modules/rate-limit/rate-limiter';
+import { hashPassword, passwordMatches } from './password';
 import { User } from './user.entity';
 import { UserService } from './user.service';
 
@@ -15,7 +16,7 @@ const second = 's'.repeat(9);
 
 const setup = async () => {
   const users = backing.dataSource.getRepository(User);
-  const service = new UserService(users);
+  const service = new UserService(users, new RateLimiter(backing.redis));
   const linkedOnly = await service.createWithoutPassword({
     fullName: 'An',
     email: 'an@example.com',
@@ -70,5 +71,58 @@ describe('UserService against Postgres', () => {
     await expect(service.editInfo({ email: 'an@example.com' }, other.id)).rejects.toMatchObject({
       extensions: { code: ErrorCode.USER_EXISTED, where: 'email' },
     });
+  });
+});
+
+// Real Redis: the counts live there, keyed by the account the sign-in found
+describe('UserService sign-in limits against Redis', () => {
+  const withPassword = async () => {
+    const { users, service } = await setup();
+    await users.save({
+      fullName: 'Bo',
+      username: 'bo',
+      email: 'bo@example.com',
+      phoneNumber: '+84901234567',
+      password: await hashPassword(first),
+    });
+    const attempt = (usernameOrEmailOrPhone: string, ip: string, password = second) =>
+      service.authenticate({ usernameOrEmailOrPhone, password }, ip);
+    return attempt;
+  };
+  const tooMany = { extensions: { code: ErrorCode.TOO_MANY_ATTEMPTS } };
+
+  it("counts one account however it's named: username, email and phone share one count", async () => {
+    const attempt = await withPassword();
+    const names = ['bo', 'bo@example.com', '+84901234567'];
+    for (let n = 0; n < LIMITS.signInPerAccountPerIp.max; n++) {
+      await expect(attempt(names[n % 3], '203.0.113.1')).rejects.toMatchObject({
+        extensions: { code: ErrorCode.WRONG_PASSWORD },
+      });
+    }
+
+    await expect(attempt('bo', '203.0.113.1', first)).rejects.toMatchObject(tooMany);
+  });
+
+  it("doesn't let a guesser on one IP lock the account's owner out from another", async () => {
+    const attempt = await withPassword();
+    for (let n = 0; n < LIMITS.signInPerAccountPerIp.max; n++) {
+      await attempt('bo', '203.0.113.1').catch(() => {});
+    }
+    await expect(attempt('bo', '203.0.113.1')).rejects.toMatchObject(tooMany);
+
+    await expect(attempt('bo', '198.51.100.1', first)).resolves.toMatchObject({ username: 'bo' });
+  });
+
+  it('still limits one account when the guesses come from many IPs', async () => {
+    const { service } = await setup();
+    const attempt = (ip: string) =>
+      service.authenticate({ usernameOrEmailOrPhone: 'Ghost', password: second }, ip);
+    for (let n = 0; n < LIMITS.signInPerAccount.max; n++) {
+      await expect(attempt(`10.0.${n >> 8}.${n & 255}`)).rejects.toMatchObject({
+        extensions: { code: ErrorCode.USER_NOT_FOUND },
+      });
+    }
+
+    await expect(attempt('198.51.100.1')).rejects.toMatchObject(tooMany);
   });
 });

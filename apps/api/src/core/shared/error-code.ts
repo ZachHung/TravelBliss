@@ -11,6 +11,8 @@ export enum ErrorCode {
   INVALID_TOKEN = 'INVALID_TOKEN',
   INVALID_COOKIES = 'INVALID_COOKIES',
   SOMETHING_WENT_WRONG = 'SOMETHING_WENT_WRONG',
+  // extensions.retryAfterSeconds: when the guest may try again
+  TOO_MANY_ATTEMPTS = 'TOO_MANY_ATTEMPTS',
   // Linked sign-in (docs/adr/0005-linked-sign-in.md)
   LINKED_SIGN_IN_FAILED = 'LINKED_SIGN_IN_FAILED',
   EMAIL_TAKEN_SIGN_IN_TO_LINK = 'EMAIL_TAKEN_SIGN_IN_TO_LINK',

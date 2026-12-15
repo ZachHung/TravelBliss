@@ -13,6 +13,13 @@ export const mutationReturn = async <T>(
 /** The web app's origin: CORS allows it, and linked sign-in sends the browser back to it. */
 export const webOrigin = (): string => env().API_CORS_ORIGIN;
 
+/**
+ * The proxies in front of the API in production (Tailscale Funnel, then Caddy, ADR 0006) reach it from loopback or
+ * private addresses. Trusting only those makes req.ip the last address that isn't private: the real client. `true`
+ * would trust every hop, so a forged leftmost X-Forwarded-For would become req.ip.
+ */
+export const TRUSTED_PROXIES = 'loopback, uniquelocal';
+
 /** Where browsers reach this API; providers redirect back to it, so it must match their registered callback URL. */
 export const apiPublicUrl = (): string => env().API_PUBLIC_URL;
 

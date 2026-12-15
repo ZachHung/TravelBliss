@@ -19,9 +19,13 @@ export class CredentialService {
     @Inject(SessionService) private readonly sessions: SessionService
   ) {}
 
-  /** Starts a session, remembered (a refresh cookie) only when asked. */
-  public async signIn(input: LoginInput, cookie: RefreshCookie): Promise<UserTokens> {
-    const user = await this.users.authenticate(input);
+  /** Starts a session, remembered (a refresh cookie) only when asked. `ip` is the client's, for the account's limits. */
+  public async signIn(
+    input: LoginInput,
+    cookie: RefreshCookie,
+    ip: string | undefined
+  ): Promise<UserTokens> {
+    const user = await this.users.authenticate(input, ip);
     return this.sessions.start(user.id, { remember: !!input.hasRefresh }, cookie);
   }
 

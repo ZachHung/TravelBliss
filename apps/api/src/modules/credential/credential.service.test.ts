@@ -35,8 +35,8 @@ describe('CredentialService', () => {
     const { credentials, sessions, cookie } = await setup();
     const input = { usernameOrEmailOrPhone: 'an', password: oldPassword };
 
-    await credentials.signIn({ ...input, hasRefresh: true }, cookie);
-    await credentials.signIn({ ...input, hasRefresh: false }, cookie);
+    await credentials.signIn({ ...input, hasRefresh: true }, cookie, '203.0.113.7');
+    await credentials.signIn({ ...input, hasRefresh: false }, cookie, '203.0.113.7');
 
     expect(sessions.start).toHaveBeenNthCalledWith(1, 'u1', { remember: true }, cookie);
     expect(sessions.start).toHaveBeenNthCalledWith(2, 'u1', { remember: false }, cookie);

@@ -2,7 +2,8 @@ import { randomBytes } from 'crypto';
 import { Raw, type EntityManager, type Repository } from 'typeorm';
 import { InjectRepository } from '@/core/module';
 import { uniqueViolation } from '@/core/shared/unique-violation';
-import { Injectable } from '@/types/inversify';
+import { clientKey, LIMITS, RateLimiter } from '@/modules/rate-limit/rate-limiter';
+import { Inject, Injectable } from '@/types/inversify';
 import { mutationReturn } from '@/utils/helpers';
 import { hashPassword, passwordMatches } from './password';
 import { User } from './user.entity';
@@ -16,7 +17,10 @@ import { LoginInput, RegisterInput } from './user.input';
 
 @Injectable()
 export class UserService {
-  constructor(@InjectRepository(User) private readonly userRepository: Repository<User>) {}
+  constructor(
+    @InjectRepository(User) private readonly userRepository: Repository<User>,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter
+  ) {}
 
   public async findById(id: string): Promise<User> {
     const user = await this.userRepository.findOneBy({ id });
@@ -50,13 +54,24 @@ export class UserService {
     }
   }
 
-  /** Checks the credentials and returns the user; signing in is CredentialService.signIn. */
-  public async authenticate({ password, usernameOrEmailOrPhone }: LoginInput): Promise<User> {
+  /**
+   * Checks the credentials and returns the user; signing in is CredentialService.signIn. Attempts are limited per
+   * account (LIMITS) before the password is checked, so a guess over the limit is never compared.
+   */
+  public async authenticate(
+    { password, usernameOrEmailOrPhone }: LoginInput,
+    ip: string | undefined
+  ): Promise<User> {
     const user = await this.userRepository.findOneBy([
       { username: usernameOrEmailOrPhone },
       { email: usernameOrEmailOrPhone },
       { phoneNumber: usernameOrEmailOrPhone },
     ]);
+
+    // By the account found, so its username, email and phone share one count; an unknown one by what was typed
+    const account = user?.id ?? usernameOrEmailOrPhone.trim().toLowerCase();
+    await this.limiter.hit(LIMITS.signInPerAccountPerIp, `${account}:${clientKey(ip)}`);
+    await this.limiter.hit(LIMITS.signInPerAccount, account);
 
     if (!user) {
       throw new UserNotFoundException();

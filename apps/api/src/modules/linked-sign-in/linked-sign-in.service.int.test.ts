@@ -3,6 +3,7 @@ import { useBackingServices } from '@integration/backing-services';
 import { barrier } from '@integration/barrier';
 import { EntityManager } from 'typeorm';
 import { ErrorCode } from '@/core/shared/error-code';
+import { RateLimiter } from '@/modules/rate-limit/rate-limiter';
 import { User } from '@/modules/user/user.entity';
 import { UserService } from '@/modules/user/user.service';
 import { type Context } from '@/types';
@@ -38,7 +39,7 @@ const setup = async () => {
   const service = new LinkedSignInService(
     [fakeProvider],
     links,
-    new UserService(users),
+    new UserService(users, new RateLimiter(backing.redis)),
     sessions as never,
     backing.redis
   );

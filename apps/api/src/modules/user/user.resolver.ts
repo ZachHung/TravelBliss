@@ -1,6 +1,8 @@
 import { Arg, Authorized, Ctx, Mutation, Query, Resolver } from 'type-graphql';
 import { SignedInUser } from '@/core/middlewares/signed-in-user.decorator';
 import { CredentialService } from '@/modules/credential/credential.service';
+import { RateLimit } from '@/modules/rate-limit/rate-limit.decorator';
+import { LIMITS } from '@/modules/rate-limit/rate-limiter';
 import { httpRefreshCookie } from '@/modules/session/refresh-cookie';
 import { SessionService } from '@/modules/session/session.service';
 import { UserTokens } from '@/modules/session/session.type';
@@ -39,17 +41,20 @@ export class UserResolver {
     return response;
   }
 
+  @RateLimit(LIMITS.registerPerIp)
   @Mutation((_type) => User)
   public async register(@Arg('input') input: RegisterInput): Promise<User> {
     const response = await this.userService.register(input);
     return response;
   }
 
+  @RateLimit(LIMITS.signInPerIp)
   @Mutation((_type) => UserTokens)
   public async login(@Arg('input') input: LoginInput, @Ctx() ctx: Context): Promise<UserTokens> {
-    return this.credentials.signIn(input, httpRefreshCookie(ctx));
+    return this.credentials.signIn(input, httpRefreshCookie(ctx), ctx.req.ip);
   }
 
+  @RateLimit(LIMITS.refreshPerIp)
   @Mutation((_type) => UserTokens)
   public async refreshToken(@Ctx() ctx: Context): Promise<UserTokens> {
     return this.sessionService.refresh(httpRefreshCookie(ctx));

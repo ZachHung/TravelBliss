@@ -1,5 +1,7 @@
 import { Arg, Authorized, Ctx, FieldResolver, Mutation, Query, Resolver, Root } from 'type-graphql';
 import { SignedInUser } from '@/core/middlewares/signed-in-user.decorator';
+import { RateLimit } from '@/modules/rate-limit/rate-limit.decorator';
+import { LIMITS } from '@/modules/rate-limit/rate-limiter';
 import { User } from '@/modules/user/user.entity';
 import { UserService } from '@/modules/user/user.service';
 import type { Context } from '@/types';
@@ -28,6 +30,8 @@ export class LinkedSignInResolver {
     return this.service.listFor(user.id);
   }
 
+  // Each start stores a flow in Redis until it expires
+  @RateLimit(LIMITS.linkedSignInStartPerIp)
   @Mutation((_type) => String, {
     description:
       "The provider's URL to send the browser to. Signed in, the provider is connected instead.",

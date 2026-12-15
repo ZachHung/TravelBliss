@@ -2,6 +2,12 @@
 {
 	admin off
 	auto_https off
+	servers {
+		# Tailscale Funnel reaches Caddy through Docker's gateway: keep the client IP it forwards instead of
+		# overwriting it with the gateway's. The API's rate limits count per that IP. Only Docker's default bridge
+		# pools and loopback: not 10.0.0.0/8, where the VM's VCN neighbours are (10.1.0.0/16, infra/oracle/main.tf)
+		trusted_proxies static 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 ::1
+	}
 }
 
 :8080 {

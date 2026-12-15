@@ -19,7 +19,7 @@ const setup = async () => {
         : null,
     save: vi.fn(),
   };
-  const service = new UserService(repo as never);
+  const service = new UserService(repo as never, { hit: vi.fn() } as never);
   return { repo, service };
 };
 
@@ -28,13 +28,22 @@ describe('UserService', () => {
     const { service } = await setup();
 
     await expect(
-      service.authenticate({ usernameOrEmailOrPhone: 'x', password: 'secret123' } as never)
+      service.authenticate(
+        { usernameOrEmailOrPhone: 'x', password: 'secret123' } as never,
+        '203.0.113.7'
+      )
     ).resolves.toMatchObject({ id: 'u1' });
     await expect(
-      service.authenticate({ usernameOrEmailOrPhone: 'x', password: 'nope' } as never)
+      service.authenticate(
+        { usernameOrEmailOrPhone: 'x', password: 'nope' } as never,
+        '203.0.113.7'
+      )
     ).rejects.toMatchObject({ extensions: { code: ErrorCode.WRONG_PASSWORD } });
     await expect(
-      service.authenticate({ usernameOrEmailOrPhone: 'nobody', password: 'x' } as never)
+      service.authenticate(
+        { usernameOrEmailOrPhone: 'nobody', password: 'x' } as never,
+        '203.0.113.7'
+      )
     ).rejects.toMatchObject({ extensions: { code: ErrorCode.USER_NOT_FOUND } });
   });
 
@@ -68,7 +77,7 @@ describe('UserService without a password', () => {
         throw new Error('not reached');
       },
     };
-    return { user, repo, service: new UserService(repo as never) };
+    return { user, repo, service: new UserService(repo as never, { hit: vi.fn() } as never) };
   };
 
   // Built at runtime: secret scanners flag password-like literals, even in tests
@@ -78,7 +87,7 @@ describe('UserService without a password', () => {
     const { service } = setupLinkedOnly();
 
     await expect(
-      service.authenticate({ usernameOrEmailOrPhone: 'g', password: guess } as never)
+      service.authenticate({ usernameOrEmailOrPhone: 'g', password: guess } as never, '203.0.113.7')
     ).rejects.toMatchObject({ extensions: { code: ErrorCode.WRONG_PASSWORD } });
   });
 

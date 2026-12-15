@@ -1,4 +1,5 @@
-import { print } from 'graphql';
+import { ErrorCode } from '@generated/codegen/enums';
+import { print, type GraphQLFormattedError } from 'graphql';
 import { REFRESH_TOKEN } from '@/graphql/mutations/refreshToken';
 
 /*
@@ -48,8 +49,19 @@ export const refreshFromCookie = (uri: string | undefined): Promise<string | nul
     })
   )
     // An answer without a token (no cookie, or the API refused it) is the one expected failure: a guest. A failed
-    // fetch or an unreadable body rejects instead, so an outage shows as one and keeps the token it had
-    .then(async (res) => (await res.json()).data?.refreshToken?.accessToken ?? null)
+    // fetch, an unreadable body or a rate limit rejects instead, so it shows as an outage and keeps the token it had
+    .then(async (res) => {
+      const body = await res.json();
+      if (
+        body.errors?.some(
+          ({ extensions }: GraphQLFormattedError) =>
+            extensions?.code === ErrorCode.TOO_MANY_ATTEMPTS
+        )
+      ) {
+        throw new Error('Session refresh rate-limited');
+      }
+      return body.data?.refreshToken?.accessToken ?? null;
+    })
     .then((refreshed: string | null) => {
       token = refreshed;
       return refreshed;
