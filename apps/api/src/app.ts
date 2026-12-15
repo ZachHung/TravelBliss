@@ -55,7 +55,8 @@ export const bootstrap = async (): Promise<void> => {
     formatError: formatError(isProduction),
     plugins: [
       loggingPlugin,
-      ApolloServerPluginInlineTrace(),
+      // Resolver timings would show any client how the code is built: development only (#260)
+      ...(isProduction ? [] : [ApolloServerPluginInlineTrace()]),
       // Sandbox and introspection are for development only: in production they publish the whole schema
       isProduction
         ? ApolloServerPluginLandingPageDisabled()
