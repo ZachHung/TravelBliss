@@ -38,7 +38,7 @@ describe('errorDisplay', () => {
     );
 
     expect(shown.fields).toEqual([{ fieldName: 'first', message: 'First is taken' }]);
-    expect(shown.banner).toBe(errorMessage(ErrorCode.LINKED_SIGN_IN_TAKEN));
+    expect(shown.banner).toBe(errorMessage({ code: ErrorCode.LINKED_SIGN_IN_TAKEN }));
   });
 
   it('gives a network error, an unknown code, or a `where` with no message for it a generic banner', async () => {
@@ -48,6 +48,17 @@ describe('errorDisplay', () => {
     expect(
       errorDisplay(failed({ code: ErrorCode.USER_EXISTED, where: 'phone' }), formErrors)
     ).toEqual({ fields: [], banner: generic });
+  });
+});
+
+describe('errorMessage', () => {
+  it('tells a rate-limited guest how many minutes to wait, rounded up', () => {
+    expect(errorMessage({ code: ErrorCode.TOO_MANY_ATTEMPTS, retryAfterSeconds: 61 })).toBe(
+      'Too many attempts. Please try again in 2 minutes.'
+    );
+    expect(errorMessage({ code: ErrorCode.TOO_MANY_ATTEMPTS, retryAfterSeconds: 5 })).toBe(
+      'Too many attempts. Please try again in 1 minute.'
+    );
   });
 });
 

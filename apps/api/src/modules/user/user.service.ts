@@ -4,15 +4,14 @@ import { InjectRepository } from '@/core/module';
 import { uniqueViolation } from '@/core/shared/unique-violation';
 import { Injectable } from '@/types/inversify';
 import { mutationReturn } from '@/utils/helpers';
-import { hashPassword, passwordMatches } from './password';
+import { hashPassword } from './password';
 import { User } from './user.entity';
 import {
   PasswordAlreadySetException,
   UserExistException,
   UserNotFoundException,
-  WrongPassException,
 } from './user.exception';
-import { LoginInput, RegisterInput } from './user.input';
+import { RegisterInput } from './user.input';
 
 @Injectable()
 export class UserService {
@@ -50,21 +49,13 @@ export class UserService {
     }
   }
 
-  /** Checks the credentials and returns the user; signing in is CredentialService.signIn. */
-  public async authenticate({ password, usernameOrEmailOrPhone }: LoginInput): Promise<User> {
-    const user = await this.userRepository.findOneBy([
+  /** The user a sign-in names, by username, email or phone number; checking the password is CredentialService.signIn's. */
+  public async findByLogin(usernameOrEmailOrPhone: string): Promise<User | null> {
+    return this.userRepository.findOneBy([
       { username: usernameOrEmailOrPhone },
       { email: usernameOrEmailOrPhone },
       { phoneNumber: usernameOrEmailOrPhone },
     ]);
-
-    if (!user) {
-      throw new UserNotFoundException();
-    }
-    if (!(await passwordMatches(user, password))) {
-      throw new WrongPassException();
-    }
-    return user;
   }
 
   public async getAll(): Promise<User[]> {

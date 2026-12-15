@@ -1,9 +1,10 @@
+import { LIMITS, RateLimiter } from '@/modules/rate-limit/rate-limiter';
 import { type RefreshCookie } from '@/modules/session/refresh-cookie';
 import { SessionService } from '@/modules/session/session.service';
 import { UserTokens } from '@/modules/session/session.type';
 import { passwordMatches } from '@/modules/user/password';
 import { User } from '@/modules/user/user.entity';
-import { WrongPassException } from '@/modules/user/user.exception';
+import { UserNotFoundException, WrongPassException } from '@/modules/user/user.exception';
 import { ChangePasswordInput, LoginInput } from '@/modules/user/user.input';
 import { UserService } from '@/modules/user/user.service';
 import { Inject, Injectable } from '@/types/inversify';
@@ -16,13 +17,32 @@ import { Inject, Injectable } from '@/types/inversify';
 export class CredentialService {
   constructor(
     @Inject(UserService) private readonly users: UserService,
-    @Inject(SessionService) private readonly sessions: SessionService
+    @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter
   ) {}
 
-  /** Starts a session, remembered (a refresh cookie) only when asked. */
-  public async signIn(input: LoginInput, cookie: RefreshCookie): Promise<UserTokens> {
-    const user = await this.users.authenticate(input);
-    return this.sessions.start(user.id, { remember: !!input.hasRefresh }, cookie);
+  /**
+   * Checks the password and starts a session, remembered (a refresh cookie) only when asked. The account's limits
+   * are counted before the password is compared, by the account found, so its username, email and phone share one
+   * count; an unknown account by what was typed. `ip` is the client's (req.ip).
+   */
+  public async signIn(
+    { usernameOrEmailOrPhone, password, hasRefresh }: LoginInput,
+    cookie: RefreshCookie,
+    ip: string | undefined
+  ): Promise<UserTokens> {
+    const user = await this.users.findByLogin(usernameOrEmailOrPhone);
+    const attempt = { ip, account: user?.id ?? usernameOrEmailOrPhone };
+    await this.limiter.hit(LIMITS.signInPerAccountPerIp, attempt);
+    await this.limiter.hit(LIMITS.signInPerAccount, attempt);
+
+    if (!user) {
+      throw new UserNotFoundException();
+    }
+    if (!(await passwordMatches(user, password))) {
+      throw new WrongPassException();
+    }
+    return this.sessions.start(user.id, { remember: !!hasRefresh }, cookie);
   }
 
   /** Ends every other session, this device's old token included, and returns fresh tokens for this device. */

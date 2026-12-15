@@ -25,7 +25,7 @@ import { withErrorCodes } from './core/shared/error-code';
 import { modules } from './modules';
 import { SessionService } from './modules/session/session.service';
 import { type Context } from './types';
-import { webOrigin } from './utils/helpers';
+import { TRUSTED_PROXIES, webOrigin } from './utils/helpers';
 
 export const bootstrap = async (): Promise<void> => {
   // index.ts has already checked these before importing this file
@@ -65,7 +65,8 @@ export const bootstrap = async (): Promise<void> => {
     introspection: !isProduction,
   });
   await server.start();
-  app.set('trust proxy', isProduction);
+  // Rate limits count per req.ip
+  app.set('trust proxy', isProduction ? TRUSTED_PROXIES : false);
   app.use(cookieParser());
   for (const { routes } of modules) {
     if (routes) {

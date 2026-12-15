@@ -24,18 +24,11 @@ const setup = async () => {
 };
 
 describe('UserService', () => {
-  it('authenticate returns the user, or fails with the matching error', async () => {
+  it('findByLogin finds the user by username, or nothing for an unknown one', async () => {
     const { service } = await setup();
 
-    await expect(
-      service.authenticate({ usernameOrEmailOrPhone: 'x', password: 'secret123' } as never)
-    ).resolves.toMatchObject({ id: 'u1' });
-    await expect(
-      service.authenticate({ usernameOrEmailOrPhone: 'x', password: 'nope' } as never)
-    ).rejects.toMatchObject({ extensions: { code: ErrorCode.WRONG_PASSWORD } });
-    await expect(
-      service.authenticate({ usernameOrEmailOrPhone: 'nobody', password: 'x' } as never)
-    ).rejects.toMatchObject({ extensions: { code: ErrorCode.USER_NOT_FOUND } });
+    expect(await service.findByLogin('x')).toMatchObject({ id: 'u1' });
+    expect(await service.findByLogin('nobody')).toBeNull();
   });
 
   it('turns a database unique violation into USER_EXISTED with the column', async () => {
@@ -70,17 +63,6 @@ describe('UserService without a password', () => {
     };
     return { user, repo, service: new UserService(repo as never) };
   };
-
-  // Built at runtime: secret scanners flag password-like literals, even in tests
-  const guess = 'x'.repeat(9);
-
-  it('fails password sign-in as a wrong password', async () => {
-    const { service } = setupLinkedOnly();
-
-    await expect(
-      service.authenticate({ usernameOrEmailOrPhone: 'g', password: guess } as never)
-    ).rejects.toMatchObject({ extensions: { code: ErrorCode.WRONG_PASSWORD } });
-  });
 
   it('creates a user with a unique username from the email, or the name without one', async () => {
     const { service } = setupLinkedOnly();

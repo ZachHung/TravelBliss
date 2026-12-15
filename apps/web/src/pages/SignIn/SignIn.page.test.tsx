@@ -47,4 +47,28 @@ describe('SignIn page', () => {
 
     expect(await screen.findByText('Wrong password')).toBeInTheDocument();
   });
+
+  it('shows how long to wait once sign-in attempts are limited', async () => {
+    renderPage([
+      getMeUnauthenticated,
+      {
+        request: { query: LOGIN, variables: () => true },
+        result: {
+          errors: [
+            new GraphQLError('Too many attempts', {
+              extensions: { code: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: 600 },
+            }),
+          ],
+        },
+      },
+    ]);
+
+    await userEvent.type(await screen.findByLabelText(/phone number/i), '0123456789');
+    await userEvent.type(screen.getByLabelText(/^password/i, { selector: 'input' }), 'any');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    expect(
+      await screen.findByText('Too many attempts. Please try again in 10 minutes.')
+    ).toBeInTheDocument();
+  });
 });

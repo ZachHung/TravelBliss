@@ -9,11 +9,14 @@ const newPassword = 'n'.repeat(9);
 
 // Which session calls each event makes, in order. That the tokens really stop working is credential.service.int.test.ts
 const setup = async () => {
-  const user = { id: 'u1', password: await hashPassword(oldPassword) };
+  const user: { id: string; password: string | null } = {
+    id: 'u1',
+    password: await hashPassword(oldPassword),
+  };
   const calls: string[] = [];
   const users = {
     findById: vi.fn(async () => user),
-    authenticate: vi.fn(async () => user),
+    findByLogin: vi.fn(async (login: string) => (login === 'an' ? user : null)),
     writePassword: vi.fn(async () => void calls.push('writePassword')),
     setPassword: vi.fn(async () => user),
   };
@@ -25,9 +28,10 @@ const setup = async () => {
     }),
     end: vi.fn(),
   };
-  const credentials = new CredentialService(users as never, sessions as never);
+  const limiter = { hit: vi.fn() };
+  const credentials = new CredentialService(users as never, sessions as never, limiter as never);
   const cookie = memoryCookie();
-  return { users, sessions, credentials, calls, cookie };
+  return { user, users, sessions, limiter, credentials, calls, cookie };
 };
 
 describe('CredentialService', () => {
@@ -35,11 +39,52 @@ describe('CredentialService', () => {
     const { credentials, sessions, cookie } = await setup();
     const input = { usernameOrEmailOrPhone: 'an', password: oldPassword };
 
-    await credentials.signIn({ ...input, hasRefresh: true }, cookie);
-    await credentials.signIn({ ...input, hasRefresh: false }, cookie);
+    await credentials.signIn({ ...input, hasRefresh: true }, cookie, '203.0.113.7');
+    await credentials.signIn({ ...input, hasRefresh: false }, cookie, '203.0.113.7');
 
     expect(sessions.start).toHaveBeenNthCalledWith(1, 'u1', { remember: true }, cookie);
     expect(sessions.start).toHaveBeenNthCalledWith(2, 'u1', { remember: false }, cookie);
+  });
+
+  it('signIn fails a wrong password, an unknown user, and a user without a password, and starts no session', async () => {
+    const { credentials, sessions, user, cookie } = await setup();
+    const signIn = (usernameOrEmailOrPhone: string, password: string) =>
+      credentials.signIn({ usernameOrEmailOrPhone, password }, cookie, '203.0.113.7');
+
+    await expect(signIn('an', newPassword)).rejects.toMatchObject({
+      extensions: { code: ErrorCode.WRONG_PASSWORD },
+    });
+    await expect(signIn('nobody', oldPassword)).rejects.toMatchObject({
+      extensions: { code: ErrorCode.USER_NOT_FOUND },
+    });
+    // Signs in only through a linked sign-in: any password is a wrong one
+    user.password = null;
+    await expect(signIn('an', oldPassword)).rejects.toMatchObject({
+      extensions: { code: ErrorCode.WRONG_PASSWORD },
+    });
+    expect(sessions.start).not.toHaveBeenCalled();
+  });
+
+  it('signIn counts the attempt by the account found, or by what was typed for an unknown one, before the password', async () => {
+    const { credentials, limiter, cookie } = await setup();
+    limiter.hit.mockRejectedValueOnce(new Error('over the limit'));
+
+    await expect(
+      credentials.signIn(
+        { usernameOrEmailOrPhone: 'an', password: oldPassword },
+        cookie,
+        '203.0.113.7'
+      )
+    ).rejects.toThrow('over the limit');
+    await credentials
+      .signIn({ usernameOrEmailOrPhone: 'nobody', password: oldPassword }, cookie, '203.0.113.7')
+      .catch(() => {});
+
+    expect(limiter.hit.mock.calls.map(([, attempt]) => attempt)).toEqual([
+      { ip: '203.0.113.7', account: 'u1' },
+      { ip: '203.0.113.7', account: 'nobody' },
+      { ip: '203.0.113.7', account: 'nobody' },
+    ]);
   });
 
   it('changePassword writes the new password, then ends the other sessions, and returns the fresh tokens', async () => {

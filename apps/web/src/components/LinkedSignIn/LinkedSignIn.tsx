@@ -43,7 +43,7 @@ export const LinkedSignInAlert = () => {
         })
       }
     >
-      {errorMessage(code)}
+      {errorMessage({ code })}
     </Alert>
   );
 };
